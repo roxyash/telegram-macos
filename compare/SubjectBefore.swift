@@ -66,8 +66,8 @@ final class ComparisonSubject {
         time.mFlags = .sampleTimeValid
         let status = left.withUnsafeMutableBufferPointer { l in
             right.withUnsafeMutableBufferPointer { r in
-                buffers[0] = AudioBuffer(l, numberChannels: 1)
-                buffers[1] = AudioBuffer(r, numberChannels: 1)
+                buffers[0] = AudioBuffer(l, numberOfChannels: 1)
+                buffers[1] = AudioBuffer(r, numberOfChannels: 1)
                 return AudioUnitRender(unit, &flags, &time, 0, UInt32(frames), buffers.unsafeMutablePointer)
             }
         }
