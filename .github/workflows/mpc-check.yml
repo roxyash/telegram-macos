@@ -93,6 +93,7 @@ jobs:
           git fetch --quiet --depth 1 origin 6579eec8be7d80d5472a945bf87c7ef6fbb70607
           git checkout --quiet 6579eec8be7d80d5472a945bf87c7ef6fbb70607
           git log -1 --oneline
+          python3 -B "$RUNNER_TEMP/compare/raise_target.py"
           echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
           echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
           echo "PlatformMac=$a MediaPlayerCore=$b"; [ $a = 0 ] && [ $b = 0 ]
@@ -110,6 +111,7 @@ jobs:
           git clean -qfd packages/MediaPlayerCore/Tests
           git checkout --quiet 0c22014477bb3ce7eb3bb711e071ca333fcdbf16
           git log -1 --oneline
+          python3 -B "$RUNNER_TEMP/compare/raise_target.py"
           echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
           echo "== PlatformServices"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformServices; c=$?
           echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
@@ -129,4 +131,5 @@ jobs:
         run: |
           git checkout --quiet -- packages
           git clean -qfd packages/MediaPlayerCore/Tests
+          python3 -B "$RUNNER_TEMP/compare/raise_target.py"
           bash "$RUNNER_TEMP/run.sh" swift build --package-path packages/TelegramMedia --target TelegramMedia
