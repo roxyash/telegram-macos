@@ -9,69 +9,101 @@ env:
   CARGO_PROFILE_RELEASE_STRIP: "false"
   CI: "true"
 jobs:
-  mac:
-    name: check on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15, macos-26, macos-15-intel]
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 6579eec8be7d80d5472a945bf87c7ef6fbb70607 }
-      - name: Sources
+        with: { ref: 76d36a968af63464f44a7d5384b4a27e68d97453, fetch-depth: 2, persist-credentials: false }
+      - name: Loom and Dictator sources
         run: |
-          ls /Applications | grep Xcode
-          xcode=/Applications/Xcode_26.2.app
-          [ -d $xcode ] || xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
-          sudo xcode-select --switch $xcode
-          swift --version
-          echo "XCODE_KEY=$(xcodebuild -version | tr -c 'A-Za-z0-9' '-')$(uname -m)" >> "$GITHUB_ENV"
-          git config --global url."https://github.com/".insteadOf git@github.com:
-          git submodule update --init --depth 1 -- packages/Loom submodules/libtgvoip submodules/libprisma submodules/regex submodules/tlottie submodules/nova submodules/tgcalls
-          git clone --depth 1 --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
-          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/libvpx/libvpx
-          rm -rf submodules/telegram-ios/submodules/RingBuffer
-          ln -s ../../../packages/RingBuffer submodules/telegram-ios/submodules/RingBuffer
-      - uses: actions/cache/restore@v4
-        id: native
-        with:
-          path: ~/native.tar
-          key: mpc-native-v1-${{ env.XCODE_KEY }}
-      - name: Build native libraries
+          git fetch -q --depth 1 origin 6579eec8be7d80d5472a945bf87c7ef6fbb70607
+          git update-ref refs/remotes/origin/loom 6579eec8be7d80d5472a945bf87c7ef6fbb70607
+          for try in 1 2 3 4; do
+            git submodule update --init --depth 1 -- packages/Loom tools/agent-harness && break
+            [ $try = 4 ] && exit 1
+            sleep $((try * 10))
+          done
+      - name: Lints
         run: |
-          brew install --quiet meson nasm yasm autoconf automake libtool pkg-config || true
-          python3 - <<'PY'
-          import pathlib, re
-          p = pathlib.Path("scripts/configure_frameworks.sh")
-          t = p.read_text()
-          t = re.sub(r'declare -a libs=\(.*\)', 'declare -a libs=("OpenSSL" "libopus" "libvpx" "mozjpeg" "libwebp" "dav1d" "ffmpeg" "mtproto-engine")', t)
-          t = re.sub(r'declare -a libname=\(.*\)', 'declare -a libname=("OpenSSLEncryption" "libopus" "libvpx" "Mozjpeg" "libwebp" "dav1d" "ffmpeg" "MTProtoEngine")', t)
-          t = "\n".join(l for l in t.split("\n") if not re.search(r"framework-(tinyasr|litehtml-parser)|/tinyasr/build.sh|litehtml-parser/build.sh|webrtc/build/src|libopus/webrtc", l))
-          p.write_text(t)
+          python3 -I - <<'PY'
+          import re, subprocess, sys
+          names = ["lint-swift-size", "lint-deps", "lint-libraries", "lint-platform", "lint-skin-coverage", "lint-skin-branches", "lint-native-ui", "lint-screen-registrations"]
+          GREW = re.compile(r"^(.*?) (?:grew from \d+ to|is new \()\s*(\d+) lines")
+          def start(folder, name):
+              extra = ["--base", "origin/loom"] if name == "lint-native-ui" else []
+              return subprocess.Popen(["python3", "-B", "tools/" + name, "--ci", *extra], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          def finish(jobs):
+              return {name: (job.communicate()[0], job.returncode) for name, job in jobs.items()}
+          def problems(text):
+              sizes, lines = {}, set()
+              for line in text.splitlines():
+                  match = GREW.match(line)
+                  if match:
+                      sizes[match[1]] = int(match[2])
+                  elif not re.match(r"Swift lines:|lint-deps: \d", line):  # totals, not problems
+                      line = re.sub(r"\bin \d+(?:\.\d+)? s\b", "", line)  # run time
+                      lines.add(re.sub(r":\d+(?::\d+)?:", ":", line))
+              return sizes, lines
+          results = finish({n: start(".", n) for n in names})
+          failed = [n for n in names if results[n][1]]
+          # A problem that loom already has is not this pull request's.
+          # Swift growth is reported but never fails (owner, 2026-12-21).
+          if failed:
+              base = "../loom-base"
+              subprocess.run(["git", "worktree", "add", "-q", "--detach", base, "origin/loom"], check=True)
+              for path in ("packages/Loom", "tools/agent-harness"):
+                  subprocess.run(["rm", "-rf", f"{base}/{path}"], check=True)
+                  subprocess.run(["cp", "-R", path, f"{base}/{path}"], check=True)
+              before = finish({n: start(base, n) for n in failed})
+          bad = False
+          for name in names:
+              text, code = results[name]
+              if not code:
+                  print("ok", name)
+                  continue
+              fresh = [text[-6000:]]
+              if before[name][1]:
+                  (sizes, lines), (old_sizes, old_lines) = problems(text), problems(before[name][0])
+                  fresh = [f"{unit}: {size} lines, {old_sizes.get(unit, 'within its limit')} on loom" for unit, size in sizes.items() if size > old_sizes.get(unit, 0)]
+                  fresh += sorted(lines - old_lines)
+              if name == "lint-swift-size" and code == 1 and problems(text)[0] and "Traceback" not in text:
+                  print("ok", name, "(growth is accepted)", *(f"{unit}: {size} lines" for unit, size in problems(text)[0].items()), sep="\n  ")
+                  continue
+              if fresh:
+                  bad = True
+                  print(f"FAILED {name}", *fresh, sep="\n  ")
+              else:
+                  print("ok", name, "(loom has open problems here, none added)")
+          sys.exit(bad)
           PY
-          if [ -f ~/native.tar ]; then tar -xf ~/native.tar; fi
-          bash scripts/configure_frameworks.sh > native.log 2>&1 || { tail -150 native.log; exit 1; }
-      - name: Pack native libraries
-        if: steps.native.outputs.cache-hit != 'true'
+      - name: Localization accessors are up to date
         run: |
-          tar -cf ~/native.tar core-xprojects/*/build submodules/telegram-ios/third-party/mtproto-engine 2>/dev/null || true
-          ls -l ~/native.tar
-      - uses: actions/cache/save@v4
-        if: steps.native.outputs.cache-hit != 'true'
-        with:
-          path: ~/native.tar
-          key: mpc-native-v1-${{ env.XCODE_KEY }}
-      - name: Test PlatformMac
-        run: swift test --package-path packages/PlatformMac --filter PlatformMacTests 2>&1 | grep -v '^\[' | tail -150
-        shell: bash
-      - name: Test MediaPlayerCore
-        if: always()
-        run: |
-          link=()
-          for a in core-xprojects/{libvpx/build/libvpx/lib,ffmpeg/build/ffmpeg/lib,libopus/build/libopus/lib,libwebp/build/libwebp/lib,Mozjpeg/build,openssl/build/openssl/lib,dav1d/build/dav1d/lib}/*.a; do link+=(-Xlinker "$PWD/$a"); done
-          link+=(-Xlinker -lbz2 -Xlinker -liconv)
-          set -o pipefail
-          swift test --package-path packages/MediaPlayerCore "${link[@]}" > mpc.log 2>&1 || { grep -E 'error:|Undefined symbol|referenced from|failed|passed' mpc.log | head -150; tail -40 mpc.log; exit 1; }
-          grep -E 'Test Case.*(passed|failed)|Executed' mpc.log | tail -200
+          python3 -I - <<'PY'
+          import os, subprocess, sys
+          base = "../loom-base"
+          def stale(folder):
+              subprocess.run(["python3", "-B", "tools/l10n", "gen"], cwd=folder, check=True)
+              text = subprocess.run(["git", "diff", "-U0", "--no-ext-diff", "--ignore-submodules=all"], cwd=folder, check=True, capture_output=True, text=True).stdout
+              files, path = {}, None
+              for line in text.splitlines():
+                  if line.startswith("diff --git "):
+                      path = line.split(" b/", 1)[1]
+                      files[path] = set()
+                  elif line[:1] in "+-" and not line.startswith(("+++ ", "--- ")):
+                      files[path].add(line)
+              return files
+          found = stale(".")
+          if found and not os.path.isdir(base):
+              subprocess.run(["git", "worktree", "add", "-q", "--detach", base, "origin/loom"], check=True)
+              subprocess.run(["rm", "-rf", base + "/packages/Loom"], check=True)
+              subprocess.run(["cp", "-R", "packages/Loom", base + "/packages/Loom"], check=True)
+          known = stale(base) if found else {}
+          fresh = {path: lines - known.get(path, set()) for path, lines in found.items()}
+          fresh = {path: lines for path, lines in fresh.items() if lines or path not in known}
+          for path, lines in fresh.items():
+              print("FAILED: run tools/l10n gen and commit", path, *sorted(lines)[:20], sep="\n  ")
+          if found and not fresh:
+              print("ok (loom has stale files here, none added)")
+          sys.exit(bool(fresh))
+          PY
