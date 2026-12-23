@@ -35,7 +35,7 @@ jobs:
         run: cp -R ci/compare "$RUNNER_TEMP/compare" && rm -rf ci
       - uses: actions/checkout@v4
         if: env.SPARE != '1'
-        with: { ref: be65dbda96b7ef5fd2cc918ac071bcb219a95127 }
+        with: { ref: d601752604e8528955b146eb0b749d9f60bf61bf }
       - name: Sources
         if: env.SPARE != '1'
         run: |
