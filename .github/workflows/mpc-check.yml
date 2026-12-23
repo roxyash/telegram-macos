@@ -10,20 +10,24 @@ env:
   CI: "true"
 jobs:
   mac:
-    name: ${{ matrix.side }}
-    runs-on: macos-latest
+    name: check on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { side: before, ref: 6579eec8be7d80d5472a945bf87c7ef6fbb70607 }
+        os: [macos-latest, macos-15, macos-26, macos-15-intel]
     steps:
       - uses: actions/checkout@v4
-        with: { ref: "${{ matrix.ref }}" }
+        with: { ref: 6579eec8be7d80d5472a945bf87c7ef6fbb70607 }
       - name: Sources
         run: |
-          sudo xcode-select --switch /Applications/Xcode_26.2.app
+          ls /Applications | grep Xcode
+          xcode=/Applications/Xcode_26.2.app
+          [ -d $xcode ] || xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select --switch $xcode
+          swift --version
+          echo "XCODE_KEY=$(xcodebuild -version | tr -c 'A-Za-z0-9' '-')$(uname -m)" >> "$GITHUB_ENV"
           git config --global url."https://github.com/".insteadOf git@github.com:
           git submodule update --init --depth 1 -- packages/Loom submodules/libtgvoip submodules/libprisma submodules/regex submodules/tlottie submodules/nova submodules/tgcalls
           git clone --depth 1 --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
@@ -34,7 +38,7 @@ jobs:
         id: native
         with:
           path: ~/native.tar
-          key: mpc-native-v1-26.2
+          key: mpc-native-v1-${{ env.XCODE_KEY }}
       - name: Build native libraries
         run: |
           brew install --quiet meson nasm yasm autoconf automake libtool pkg-config || true
@@ -55,10 +59,10 @@ jobs:
           tar -cf ~/native.tar core-xprojects/*/build submodules/telegram-ios/third-party/mtproto-engine 2>/dev/null || true
           ls -l ~/native.tar
       - uses: actions/cache/save@v4
-        if: steps.native.outputs.cache-hit != 'true' && matrix.side == 'before'
+        if: steps.native.outputs.cache-hit != 'true'
         with:
           path: ~/native.tar
-          key: mpc-native-v1-26.2
+          key: mpc-native-v1-${{ env.XCODE_KEY }}
       - name: Test PlatformMac
         run: swift test --package-path packages/PlatformMac --filter PlatformMacTests 2>&1 | grep -v '^\[' | tail -150
         shell: bash
