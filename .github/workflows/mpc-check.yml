@@ -17,10 +17,11 @@ jobs:
         with: { ref: 76d36a968af63464f44a7d5384b4a27e68d97453, fetch-depth: 2, persist-credentials: false }
       - name: Loom and Dictator sources
         run: |
+          git config --global url."https://github.com/".insteadOf git@github.com:
           git fetch -q --depth 1 origin 6579eec8be7d80d5472a945bf87c7ef6fbb70607
           git update-ref refs/remotes/origin/loom 6579eec8be7d80d5472a945bf87c7ef6fbb70607
           for try in 1 2 3 4; do
-            git submodule update --init --depth 1 -- packages/Loom tools/agent-harness && break
+            git submodule update --init --depth 1 -- packages/Loom && break
             [ $try = 4 ] && exit 1
             sleep $((try * 10))
           done
