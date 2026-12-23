@@ -15,12 +15,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 77ac2b8878546d1a2d7a9b433848a705cfd54679, fetch-depth: 40, persist-credentials: false }
+        with: { ref: 83eccf94fabd7e73a3bb97a48c15871fa2c01c10, fetch-depth: 40, persist-credentials: false }
       - name: Loom and Dictator sources
         run: |
           git config --global url."https://github.com/".insteadOf git@github.com:
-          git fetch -q --depth 1 origin 3c44385e90cbad0b29531cb0e3bf9ff41a295abe
-          git update-ref refs/remotes/origin/loom 3c44385e90cbad0b29531cb0e3bf9ff41a295abe
+          git fetch -q --depth 1 origin 87a544b4fa2b8a408963e48f9d56b8f4e63abd7f
+          git update-ref refs/remotes/origin/loom 87a544b4fa2b8a408963e48f9d56b8f4e63abd7f
           for try in 1 2 3 4; do
             git submodule update --init --depth 1 -- packages/Loom && break
             [ $try = 4 ] && exit 1
@@ -134,7 +134,7 @@ jobs:
         run: cp -R ci/compare "$RUNNER_TEMP/compare" && rm -rf ci
       - uses: actions/checkout@v4
         if: env.SPARE != '1'
-        with: { ref: 77ac2b8878546d1a2d7a9b433848a705cfd54679 }
+        with: { ref: 83eccf94fabd7e73a3bb97a48c15871fa2c01c10 }
       - name: Sources
         if: env.SPARE != '1'
         run: |
@@ -200,31 +200,13 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/in" "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           bash "$RUNNER_TEMP/compare/inputs.sh"
-      - name: Before, tests
-        if: env.SPARE != '1'
-        continue-on-error: true
-        run: |
-          git fetch --quiet --depth 1 origin 3c44385e90cbad0b29531cb0e3bf9ff41a295abe
-          git checkout --quiet 3c44385e90cbad0b29531cb0e3bf9ff41a295abe
-          git log -1 --oneline
-          python3 -B "$RUNNER_TEMP/compare/raise_target.py"
-          echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
-          echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
-          echo "PlatformMac=$a MediaPlayerCore=$b"; [ $a = 0 ] && [ $b = 0 ]
-      - name: Before, rendered samples
-        if: ${{ always() && env.SPARE != '1' }}
-        continue-on-error: true
-        run: |
-          python3 -B "$RUNNER_TEMP/compare/patch_before.py"
-          cp "$RUNNER_TEMP/compare/PlaybackComparisonTests.swift" "$RUNNER_TEMP/compare/SubjectBefore.swift" packages/MediaPlayerCore/Tests/MediaPlayerCoreTests/
-          COMPARE_IN="$RUNNER_TEMP/in" COMPARE_OUT="$RUNNER_TEMP/before" bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore --filter PlaybackComparisonTests $LINK
       - name: After, tests
         if: ${{ always() && env.SPARE != '1' }}
         continue-on-error: true
         run: |
           git checkout --quiet -- packages
           git clean -qfd packages/MediaPlayerCore/Tests
-          git checkout --quiet 77ac2b8878546d1a2d7a9b433848a705cfd54679
+          git checkout --quiet 83eccf94fabd7e73a3bb97a48c15871fa2c01c10
           git log -1 --oneline
           python3 -B "$RUNNER_TEMP/compare/raise_target.py"
           echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
@@ -238,13 +220,34 @@ jobs:
           python3 -B "$RUNNER_TEMP/compare/add_platform_mac.py"
           cp "$RUNNER_TEMP/compare/PlaybackComparisonTests.swift" "$RUNNER_TEMP/compare/SubjectAfter.swift" packages/MediaPlayerCore/Tests/MediaPlayerCoreTests/
           COMPARE_IN="$RUNNER_TEMP/in" COMPARE_OUT="$RUNNER_TEMP/after" bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore --filter PlaybackComparisonTests $LINK
-      - name: Compare
-        if: ${{ always() && env.SPARE != '1' }}
-        run: python3 -B "$RUNNER_TEMP/compare/compare.py" "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
       - name: Build the players' callers
         if: ${{ always() && env.SPARE != '1' }}
         run: |
           git checkout --quiet -- packages
           git clean -qfd packages/MediaPlayerCore/Tests
+          git checkout --quiet 83eccf94fabd7e73a3bb97a48c15871fa2c01c10
           python3 -B "$RUNNER_TEMP/compare/raise_target.py"
           bash "$RUNNER_TEMP/run.sh" swift build --package-path packages/TelegramMedia --target TelegramMedia
+      - name: Before, tests
+        if: ${{ always() && env.SPARE != '1' }}
+        continue-on-error: true
+        run: |
+          git checkout --quiet -- packages
+          git clean -qfd packages/MediaPlayerCore/Tests
+          git fetch --quiet --depth 1 origin 87a544b4fa2b8a408963e48f9d56b8f4e63abd7f
+          git checkout --quiet 87a544b4fa2b8a408963e48f9d56b8f4e63abd7f
+          git log -1 --oneline
+          python3 -B "$RUNNER_TEMP/compare/raise_target.py"
+          echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
+          echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
+          echo "PlatformMac=$a MediaPlayerCore=$b"; [ $a = 0 ] && [ $b = 0 ]
+      - name: Before, rendered samples
+        if: ${{ always() && env.SPARE != '1' }}
+        continue-on-error: true
+        run: |
+          python3 -B "$RUNNER_TEMP/compare/patch_before.py"
+          cp "$RUNNER_TEMP/compare/PlaybackComparisonTests.swift" "$RUNNER_TEMP/compare/SubjectBefore.swift" packages/MediaPlayerCore/Tests/MediaPlayerCoreTests/
+          COMPARE_IN="$RUNNER_TEMP/in" COMPARE_OUT="$RUNNER_TEMP/before" bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore --filter PlaybackComparisonTests $LINK
+      - name: Compare
+        if: ${{ always() && env.SPARE != '1' }}
+        run: python3 -B "$RUNNER_TEMP/compare/compare.py" "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
