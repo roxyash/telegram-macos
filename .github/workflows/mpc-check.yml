@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: { ref: eb865b6b21efc03903119f4f82cbbb42215adb35, fetch-depth: 2, persist-credentials: false }
+        with: { ref: 0c22014477bb3ce7eb3bb711e071ca333fcdbf16, fetch-depth: 2, persist-credentials: false }
       - name: Loom and Dictator sources
         run: |
           git config --global url."https://github.com/".insteadOf git@github.com:
