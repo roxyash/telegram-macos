@@ -10,6 +10,105 @@ env:
   CARGO_PROFILE_RELEASE_STRIP: "false"
   CI: "true"
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 2e3031a64172f316f66b4024c4e0b0a01fbf0480, fetch-depth: 2, persist-credentials: false }
+      - name: Loom and Dictator sources
+        run: |
+          git config --global url."https://github.com/".insteadOf git@github.com:
+          git fetch -q --depth 1 origin e0c948426ed8c724b3d1f0505d2abdd7afca1383
+          git update-ref refs/remotes/origin/loom e0c948426ed8c724b3d1f0505d2abdd7afca1383
+          for try in 1 2 3 4; do
+            git submodule update --init --depth 1 -- packages/Loom && break
+            [ $try = 4 ] && exit 1
+            sleep $((try * 10))
+          done
+      - name: Lints
+        run: |
+          python3 -I - <<'PY'
+          import re, subprocess, sys
+          names = ["lint-swift-size", "lint-deps", "lint-libraries", "lint-platform", "lint-skin-coverage", "lint-skin-branches", "lint-native-ui", "lint-screen-registrations", "lint-portable"]
+          GREW = re.compile(r"^(.*?) (?:grew from \d+ to|is new \()\s*(\d+) lines")
+          def start(folder, name):
+              extra = ["--base", "origin/loom"] if name == "lint-native-ui" else []
+              return subprocess.Popen(["python3", "-B", "tools/" + name, "--ci", *extra], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          def finish(jobs):
+              return {name: (job.communicate()[0], job.returncode) for name, job in jobs.items()}
+          def problems(text):
+              sizes, lines = {}, set()
+              for line in text.splitlines():
+                  match = GREW.match(line)
+                  if match:
+                      sizes[match[1]] = int(match[2])
+                  elif not re.match(r"Swift lines:|lint-deps: \d", line):  # totals, not problems
+                      line = re.sub(r"\bin \d+(?:\.\d+)? s\b", "", line)  # run time
+                      lines.add(re.sub(r":\d+(?::\d+)?:", ":", line))
+              return sizes, lines
+          results = finish({n: start(".", n) for n in names})
+          failed = [n for n in names if results[n][1]]
+          # A problem that loom already has is not this pull request's.
+          # Swift growth is reported but never fails (owner, 2026-12-21).
+          if failed:
+              base = "../loom-base"
+              subprocess.run(["git", "worktree", "add", "-q", "--detach", base, "origin/loom"], check=True)
+              for path in ("packages/Loom", "tools/agent-harness"):
+                  subprocess.run(["rm", "-rf", f"{base}/{path}"], check=True)
+                  subprocess.run(["cp", "-R", path, f"{base}/{path}"], check=True)
+              before = finish({n: start(base, n) for n in failed})
+          bad = False
+          for name in names:
+              text, code = results[name]
+              if not code:
+                  print("ok", name)
+                  continue
+              fresh = [text[-6000:]]
+              if before[name][1]:
+                  (sizes, lines), (old_sizes, old_lines) = problems(text), problems(before[name][0])
+                  fresh = [f"{unit}: {size} lines, {old_sizes.get(unit, 'within its limit')} on loom" for unit, size in sizes.items() if size > old_sizes.get(unit, 0)]
+                  fresh += sorted(lines - old_lines)
+              if name == "lint-swift-size" and code == 1 and problems(text)[0] and "Traceback" not in text:
+                  print("ok", name, "(growth is accepted)", *(f"{unit}: {size} lines" for unit, size in problems(text)[0].items()), sep="\n  ")
+                  continue
+              if fresh:
+                  bad = True
+                  print(f"FAILED {name}", *fresh, sep="\n  ")
+              else:
+                  print("ok", name, "(loom has open problems here, none added)")
+          sys.exit(bad)
+          PY
+      - name: Localization accessors are up to date
+        run: |
+          python3 -I - <<'PY'
+          import os, subprocess, sys
+          base = "../loom-base"
+          def stale(folder):
+              subprocess.run(["python3", "-B", "tools/l10n", "gen"], cwd=folder, check=True)
+              text = subprocess.run(["git", "diff", "-U0", "--no-ext-diff", "--ignore-submodules=all"], cwd=folder, check=True, capture_output=True, text=True).stdout
+              files, path = {}, None
+              for line in text.splitlines():
+                  if line.startswith("diff --git "):
+                      path = line.split(" b/", 1)[1]
+                      files[path] = set()
+                  elif line[:1] in "+-" and not line.startswith(("+++ ", "--- ")):
+                      files[path].add(line)
+              return files
+          found = stale(".")
+          if found and not os.path.isdir(base):
+              subprocess.run(["git", "worktree", "add", "-q", "--detach", base, "origin/loom"], check=True)
+              subprocess.run(["rm", "-rf", base + "/packages/Loom"], check=True)
+              subprocess.run(["cp", "-R", "packages/Loom", base + "/packages/Loom"], check=True)
+          known = stale(base) if found else {}
+          fresh = {path: lines - known.get(path, set()) for path, lines in found.items()}
+          fresh = {path: lines for path, lines in fresh.items() if lines or path not in known}
+          for path, lines in fresh.items():
+              print("FAILED: run tools/l10n gen and commit", path, *sorted(lines)[:20], sep="\n  ")
+          if found and not fresh:
+              print("ok (loom has stale files here, none added)")
+          sys.exit(bool(fresh))
+          PY
   mac:
     name: touched tests on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -35,7 +134,7 @@ jobs:
         run: cp -R ci/compare "$RUNNER_TEMP/compare" && rm -rf ci
       - uses: actions/checkout@v4
         if: env.SPARE != '1'
-        with: { ref: d601752604e8528955b146eb0b749d9f60bf61bf }
+        with: { ref: 2e3031a64172f316f66b4024c4e0b0a01fbf0480 }
       - name: Sources
         if: env.SPARE != '1'
         run: |
@@ -101,5 +200,5 @@ jobs:
           python3 -B "$RUNNER_TEMP/compare/raise_target.py"
           set +e
           echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
-          echo "== MediaPlayerAudio"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore --filter MediaPlayerAudioTests $LINK; b=$?
-          echo "PlatformMac=$a MediaPlayerAudio=$b"; [ $a = 0 ] && [ $b = 0 ]
+          echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
+          echo "PlatformMac=$a MediaPlayerCore=$b"; [ $a = 0 ] && [ $b = 0 ]
