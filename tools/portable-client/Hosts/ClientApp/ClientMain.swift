@@ -70,7 +70,7 @@ final class ClientMain {
         avatars = ClientAvatars(labels, pictures: pictures)
         media = ClientMedia(account, engine: engine, pictures: pictures)
         attachments = Attachments(account.postbox.mediaBox)
-        pages = ClientPages(app, account: ClientAccount(account, accounts: app.session.accounts, labels: labels, avatars: avatars, sample: app.sample, proxy: app.proxies?.summary ?? .single(.null), skins: app.skins), labels: labels, avatars: avatars)
+        pages = ClientPages(app, account: ClientAccount(account, accounts: app.session.accounts, labels: labels, avatars: avatars, sample: app.sample, proxy: app.proxies?.summary ?? .single(.null), skins: app.skins, device: ClientDeviceNotifications(app.session.manager)), labels: labels, avatars: avatars)
         pages.emoji = { [media] in media.custom($0, $1, $2, on: $3) }
         pages.chat = { [weak self] in self?.open($0) }
         pages.reveal = { [weak self] in self?.reveal($0) }
@@ -293,7 +293,7 @@ final class ClientMain {
         }))
     }
 
-    private func reveal(_ id: MessageId) {
+    func reveal(_ id: MessageId) {
         routing.set((account.postbox.transaction { $0.getMessage(id) } |> deliverOnMainQueue).start(next: { [weak self] message in
             guard let message else { self?.open(PeerAndThreadId(peerId: id.peerId, threadId: nil), message: id); return }
             self?.open(id.peerId, message: message)

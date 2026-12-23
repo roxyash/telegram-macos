@@ -147,6 +147,26 @@ final class NotificationPresentationTests: XCTestCase {
         XCTAssertFalse(NotificationListener.Source.reaction(scheduled, other, .builtin("👍"), 0, nil, nil).isScheduledDelivery(scheduled))
     }
 
+    func testMutedImportedAndFocusedMessagesStaySilent() {
+        let me = testUser(1), other = testUser(2)
+        func message(_ attributes: [MessageAttribute] = [], imported: Bool = false, flags: MessageFlags = [.Incoming]) -> Message {
+            let forward = imported ? MessageForwardInfo(author: other, source: nil, sourceMessageId: nil, date: 0, authorSignature: nil, psaType: nil, flags: [.isImported]) : nil
+            return Message(stableId: 7, stableVersion: 0, id: MessageId(peerId: other.id, namespace: Namespaces.Message.Cloud, id: 7), globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: 0, flags: flags, tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: forward, author: other, text: "", attributes: attributes, media: [], peers: SimpleDictionary(), associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+        }
+        let mention = [ConsumablePersonalMentionMessageAttribute(consumed: false, pending: false)]
+        let mutedTopic = MessageHistoryThreadData(creationDate: 0, isOwnedByMe: false, author: other.id, info: .init(title: "Topic", icon: nil, iconColor: 0), incomingUnreadCount: 0, isMarkedUnread: false, maxIncomingReadId: 0, maxKnownMessageId: 0, maxOutgoingReadId: 0, isClosed: false, isHidden: false, notificationSettings: TelegramPeerNotificationSettings(muteState: .muted(until: .max), messageSound: .default, displayPreviews: .default, storySettings: .default), isMessageFeeRemoved: false)
+        for (message, muted, topic, notifies) in [
+            (message(), false, nil, true), (message(), true, nil, false), (message(mention), true, nil, true), (message(), false, mutedTopic, false), (message(mention), false, mutedTopic, true), (message(imported: true), false, nil, false),
+        ] as [(Message, Bool, MessageHistoryThreadData?, Bool)] {
+            let presentation = NotificationPresentation(muted: muted, sound: .default, showPreview: true, hideSender: false)
+            XCTAssertEqual(NotificationSource.messages([message], .root, topic).shouldNotify(message, accountPeerId: me.id, presentation: presentation), notifies)
+        }
+        XCTAssertTrue(shouldReportMessages([message()], notify: true) && shouldReportMessages([], notify: false) && shouldReportMessages([message(flags: [.WasScheduled])], notify: false))
+        XCTAssertFalse(shouldReportMessages([message()], notify: false))
+        XCTAssertTrue(shouldPresentNotification(isKeyWindow: false, onlyOutOfFocus: true, wasScheduled: false) && shouldPresentNotification(isKeyWindow: true, onlyOutOfFocus: false, wasScheduled: false) && shouldPresentNotification(isKeyWindow: true, onlyOutOfFocus: true, wasScheduled: true))
+        XCTAssertFalse(shouldPresentNotification(isKeyWindow: true, onlyOutOfFocus: true, wasScheduled: false))
+    }
+
     func testHiddenPreviewsNeverBuildMessageReactionOrThreadText() {
         for locked in [false, true] {
             for previews in [false, true] {

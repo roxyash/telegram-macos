@@ -58,10 +58,11 @@ final class ClientPresence {
     private var plan = ClientPresencePlan()
     private var timer: AnyObject?
     private(set) var isUsed: Bool
+    private(set) var isActive: Bool
     var changes: Signal<Bool, NoError> { used.get() }
 
     init(isUsed: Bool = false, ask: @escaping Ask = ClientPresence.system(), wait: @escaping Wait = { ClientTimer($0, repeats: false, $1) }) {
-        (self.isUsed, self.ask, self.wait) = (isUsed, ask, wait)
+        (self.isUsed, isActive, self.ask, self.wait) = (isUsed, isUsed, ask, wait)
         used = ValuePromise(isUsed, ignoreRepeated: true)
     }
 
@@ -95,7 +96,10 @@ final class ClientPresence {
         #endif
     }
 
-    func activate(_ active: Bool) { run(plan.activate(active)) }
+    func activate(_ active: Bool) {
+        isActive = active
+        run(plan.activate(active))
+    }
 
     func touch() { plan.touch().map(run) }
 

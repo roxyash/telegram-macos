@@ -79,10 +79,14 @@ APP = {
     "Folders/FolderIcons.swift": PACKAGES / "LocalAnimations/Sources/LocalAnimations/FolderIcons.swift",
     "Folders/ChatListFilterBadgeCounts.swift": PACKAGES / "InAppSettings/Sources/InAppSettings/ChatListFilterBadgeCounts.swift",
     "Folders/ChatListFilterMatching.swift": PACKAGES / "TelegramUtils/Sources/TelegramUtils/ChatListFilterMatching.swift",
+    **{f"Notifications/{name}.swift": PACKAGES / f"FeatureScreensUI/Sources/FeatureScreensUI/NotificationsCore/{name}.swift" for name in ("NotificationPayload", "NotificationPresentation", "NotificationSource")},
+    "Notifications/InAppNotificationSettings.swift": PACKAGES / "InAppSettings/Sources/InAppSettings/InAppNotificationSettings.swift",
+    **{f"Notifications/{name}.swift": PACKAGES / f"ChatModeTypes/Sources/ChatModeTypes/MessageUtils/{name}.swift" for name in ("MessageCoreTypes", "MessageNotificationFacts")},
+    "Notifications/RepliesPeerIds.swift": PACKAGES / "TelegramUtils/Sources/RepliesPeerIds/RepliesPeerIds.swift",
     "TonAmountFormat.swift": PACKAGES / "CurrencyFormat/Sources/CurrencyFormat/TonAmountFormat.swift",
     **{f"{name}.swift": PACKAGES / f"FoundationUtils/Sources/FoundationUtils/{name}.swift" for name in ("DateAndTextExtensions", "LoginCodes")},
 }
-APP_IMPORTS = re.compile(r"^import (?:AuthenticationServices|InAppSettings|InputDataUI|Localization|Strings|TelegramHelpers|TelegramUtils|ThemeSettings)\n", re.M)
+APP_IMPORTS = re.compile(r"^import (?:AuthenticationServices|InAppSettings|InputDataUI|Localization|Strings|ChatModeTypes|TelegramHelpers|TelegramUtils|ThemeSettings)\n", re.M)
 
 AUTH = "packages/AuthUI/Sources/AuthUI/Loom"
 LINKED = files.links(REPO, REPO) | files.links(IOS, IOS) if sys.platform == "win32" else frozenset()

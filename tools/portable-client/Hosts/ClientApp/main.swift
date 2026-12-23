@@ -7,7 +7,7 @@ import SwiftSignalKit
 import TelegramCore
 
 struct ClientOptions {
-    static let usage = "usage: ClientApp [--root folder] [--documents folder] [--sample] [--production] [--skin id] [--walk chats] [--size WxH] [--scale n] [--theme Day|Night] [--verbose] [--shot out.png] [steps] [links] [-- links] | --compile app"
+    static let usage = "usage: ClientApp [--root folder] [--documents folder] [--sample] [--production] [--skin id] [--walk chats] [--arrivals seconds] [--size WxH] [--scale n] [--theme Day|Night] [--verbose] [--shot out.png] [steps] [links] [-- links] | --compile app"
 
     private static let home = URL.documentsDirectoryFallback.appendingPathComponent("TelegramPortable").path
 
@@ -18,6 +18,7 @@ struct ClientOptions {
     var sample = false
     var production = false
     var walk = 0
+    var arrivals: Double?
     var links: [String] = []
     var rest: [String] = []
     var opensSystemLinks: Bool { root == Self.home && walk == 0 && !rest.contains("--shot") }
@@ -33,6 +34,7 @@ struct ClientOptions {
             case "--sample": sample = true
             case "--production": production = true
             case "--walk": walk = values.popFirst().flatMap { Int($0) } ?? 0
+            case "--arrivals": arrivals = values.popFirst().flatMap { Double($0) }
             case "--":
                 links += values
                 values = []
@@ -78,6 +80,8 @@ do {
     loom_host_attend { client_main_queue_drain() }
     client_main_queue_watch { loom_host_signal() }
     app.start()
+    let notifications = options.walk > 0 ? nil : ClientNotifications(app) { loom_host_activate() }
+    if options.sample, let seconds = options.arrivals, seconds > 0 { notifications?.rehearse(every: seconds) }
     if options.opensSystemLinks { Platform.current.workspace.becomeDefaultApplication(toOpenURLsWithScheme: "tg") }
     ClientInstance.received = { links in
         links.forEach(app.visit)
@@ -91,6 +95,7 @@ do {
         }
     }
     let finished = try app.run()
+    notifications?.leave()
     exit(finished ? 0 : 1)
 } catch {
     Log.warn("\(error)")

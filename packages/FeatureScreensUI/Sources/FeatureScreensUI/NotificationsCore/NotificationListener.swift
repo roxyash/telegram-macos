@@ -29,11 +29,6 @@ func deliverNotificationBatches<Batch>(screenLocked: Signal<Bool, NoError>) -> (
     }
 }
 
-func shouldPrepareNotifications(primary: Bool, notifyAllAccounts: Bool, enabled: Bool, muteUntil: Int32,
-                                now: @autoclosure () -> Int32 = Int32(Date().timeIntervalSince1970)) -> Bool {
-    enabled && (primary || notifyAllAccounts) && muteUntil < now()
-}
-
 func notificationPhotos<Key, Photo>(screenLocked: Signal<Bool, NoError>,
                                     load: @escaping () -> [(Key, Signal<Photo, NoError>)]) -> Signal<([(Key, Photo)], Bool), NoError> {
     screenLocked |> distinctUntilChanged |> mapToSignal { locked -> Signal<([(Key, Photo)], Bool), NoError> in
@@ -118,6 +113,7 @@ public final class NotificationListener {
     private let subscriptions = NotificationSubscriptions<Account>()
     public private(set) var activeAccounts: (primary: Account?, accounts: [(AccountRecordId, Account)]) = (primary: nil, accounts: [])
     public var showNotificationsOutOfFocus = true
+    typealias Source = NotificationSource
     public init(accountManager: AccountManager<TelegramAccountManagerTypes>, screenLocked: Signal<Bool, NoError>) {
         (self.accountManager, self.screenLocked) = (accountManager, screenLocked)
         self.hooks = NotificationListenerHooks.shared
@@ -137,49 +133,6 @@ public final class NotificationListener {
             return (observer, listeners)
         }
         self.activeAccounts = accounts
-    }
-
-    enum Source {
-        case messages([Message], PeerGroupId, MessageHistoryThreadData?)
-        case reaction(Message, Peer, MessageReaction.Reaction, Int32, TelegramMediaFile?, MessageHistoryThreadData?)
-        var messages:[Message] {
-            switch self {
-            case let .messages(messages, _, _): return messages
-            case let .reaction(message, _, _, _, _, _): return [message]
-            }
-        }
-        var threadData: MessageHistoryThreadData? {
-            switch self {
-            case let .messages(_, _, threadData): return threadData
-            case let .reaction(_, _, _, _, _, threadData): return threadData
-            }
-        }
-        var groupId: PeerGroupId? {
-            switch self {
-            case let .messages(_, groupId, _): return groupId
-            case .reaction: return nil
-            }
-        }
-        func sender(of message: Message) -> Peer? {
-            switch self {
-            case let .reaction(_, peer, _, _, _, _): return peer
-            case .messages: return message.author
-            }
-        }
-        func shouldNotify(_ message: Message, accountPeerId: PeerId) -> Bool {
-            return sender(of: message)?.id != accountPeerId || isScheduledDelivery(message)
-        }
-        func isScheduledDelivery(_ message: Message) -> Bool {
-            guard case .messages = self else { return false }
-            return message.wasScheduled
-        }
-        func key(for message: Message) -> String {
-            switch self {
-            case let .reaction(_, peer, value, timestamp, _, _):
-                return NotificationKey.reaction(message.id, author: peer.id, value: value, timestamp: timestamp)
-            case .messages: return NotificationKey.message(message.id)
-            }
-        }
     }
 
     private func startNotifyListener(with account: Account, primary: Bool) -> Disposable {
@@ -229,7 +182,7 @@ public final class NotificationListener {
                     if shouldPrepareNotifications(primary: primary, notifyAllAccounts: inAppSettings.notifyAllAccounts,
                                                   enabled: inAppSettings.enabled, muteUntil: inAppSettings.muteUntil) {
                         let msgs:[Source] = messages.filter
-                        { $0.2 || ($0.0.isEmpty || $0.0[0].wasScheduled) }.filter {
+                        { shouldReportMessages($0.0, notify: $0.2) }.filter {
                             $0.0.first.map { hiddenChats.allowsActivity(from: $0) } ?? true
                         }.map { return .messages($0.0, $0.1, $0.3) }
                         let rctns:[Source] = reactions.filter { hiddenChats.allowsActivity(from: $0.message) }.map {
@@ -297,11 +250,8 @@ public final class NotificationListener {
                     for message in source.messages {
                         let key = source.key(for: message)
                         if alreadyNotified.contains(key) { continue }
-                        if message.isImported { continue }
                         let presentation = presentations[key] ?? NotificationPresentation(muted: false, sound: .default, showPreview: true, hideSender: false)
-                        if presentation.muted { if message.consumableMention == nil { continue } }
-                        if let thread = source.threadData, thread.notificationSettings.isMuted { if message.consumableMention == nil { continue } }
-                        if source.shouldNotify(message, accountPeerId: account.peerId) {
+                        if source.shouldNotify(message, accountPeerId: account.peerId, presentation: presentation) {
                             if !self.shouldPresent(accountId: account.id, wasScheduled: source.isScheduledDelivery(message)) {
                                 alreadyNotified.record(key)
                                 continue
@@ -520,6 +470,6 @@ public final class NotificationListener {
     private func shouldPresent(accountId: AccountRecordId, wasScheduled: Bool) -> Bool {
         if accountId != self.activeAccounts.primary?.id { return true }
         guard let isKeyWindow = hooks.isKeyWindow(accountId) else { return false }
-        return !showNotificationsOutOfFocus || !isKeyWindow || wasScheduled
+        return shouldPresentNotification(isKeyWindow: isKeyWindow, onlyOutOfFocus: showNotificationsOutOfFocus, wasScheduled: wasScheduled)
     }
 }

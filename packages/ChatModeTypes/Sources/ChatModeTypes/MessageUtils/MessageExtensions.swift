@@ -85,14 +85,6 @@ public extension Message {
         }
         return nil
     }
-    var consumableMention: ConsumablePersonalMentionMessageAttribute? {
-        for attr in attributes {
-            if let attr = attr as? ConsumablePersonalMentionMessageAttribute {
-                return attr
-            }
-        }
-        return nil
-    }
     
     var entities:[MessageTextEntity] {
         return self.textEntities?.entities ?? []
@@ -107,12 +99,6 @@ public extension Message {
         return nil
     }
     
-    var isImported: Bool {
-        if let forwardInfo = self.forwardInfo, forwardInfo.flags.contains(.isImported) {
-            return true
-        }
-        return false
-    }
     func hasRestrictedContent(_ contentSettings: ContentSettings?) -> Bool {
         #if APP_STORE || DEBUG
         for attr in attributes {
@@ -238,15 +224,6 @@ public extension Message {
     
     var isScheduledMessage: Bool {
         return self.id.namespace == Namespaces.Message.ScheduledCloud || self.id.namespace == Namespaces.Message.ScheduledLocal
-    }
-    
-    var wasScheduled: Bool {
-        for attr in attributes {
-            if attr is OutgoingScheduleInfoMessageAttribute {
-                return true
-            }
-        }
-        return self.flags.contains(.WasScheduled)
     }
     
     var isHasInlineKeyboard: Bool {

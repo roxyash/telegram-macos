@@ -164,7 +164,7 @@ final class ClientLabels {
             let key = video ? "ChatList.Service.VideoCall." : "ChatList.Service.Call."
             if let duration, duration > 0 { return text(key + (own ? "outgoing" : "incoming"), length(duration)) }
             return text(key + (own || reason != .missed ? "Cancelled" : "Missed"))
-        case let .customText(value, _, _): return value
+        case let .customText(value, entities, _): return veiled(value, entities)
         case let .groupPhoneCall(_, _, scheduled, duration):
             if let duration {
                 if channel { return text("Chat.Service.VoiceChatFinished.Channel1", length(duration)) }
@@ -285,8 +285,8 @@ final class ClientLabels {
                 }
             case is TelegramMediaMap: return text("Chat.List.Map")
             case is TelegramMediaContact: return text("Chat.List.Contact")
-            case let poll as TelegramMediaPoll: return "📊 " + poll.text
-            case let todo as TelegramMediaTodo: return "☑️ " + todo.text
+            case let poll as TelegramMediaPoll: return "📊 " + veiled(poll.text, poll.textEntities)
+            case let todo as TelegramMediaTodo: return "☑️ " + veiled(todo.text, todo.textEntities)
             case let game as TelegramMediaGame: return "🎮 " + game.title
             case let dice as TelegramMediaDice: return dice.emoji
             case let invoice as TelegramMediaInvoice: return invoice.title

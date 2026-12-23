@@ -36,14 +36,14 @@ final class ClientAccount: LoomAppDataBackend {
     private(set) lazy var peers: ClientPeers = sample ? ClientSamplePeers(account.postbox, own: account.peerId, labels: labels) : ClientEnginePeers(engine)
     lazy var editing = ClientEditing(account, engine: engine, labels: labels, avatars: avatars, profiles: sample ? ClientSampleProfiles(account, engine) : ClientEngineProfiles(engine), birthdayRule: privacy.get() |> map { $0?.birthday })
 
-    init(_ account: Account, accounts: Signal<[ClientSession.AccountInfo], NoError>, labels: ClientLabels, avatars: ClientAvatars, sample: Bool, proxy: Signal<Value, NoError>, skins: ClientSkins) {
+    init(_ account: Account, accounts: Signal<[ClientSession.AccountInfo], NoError>, labels: ClientLabels, avatars: ClientAvatars, sample: Bool, proxy: Signal<Value, NoError>, skins: ClientSkins, device: ClientDeviceNotifications? = nil) {
         (self.account, self.labels, self.avatars, self.sample, self.proxy, self.skins) = (account, labels, avatars, sample, proxy, skins)
         self.accounts = accounts
         engine = TelegramEngine(account: account)
         sessions = engine.privacy.activeSessions()
         web = engine.privacy.webSessions()
         blocked = BlockedPeersContext(account: account, subject: .blocked)
-        categories = ClientNotificationCategories(account, engine: engine, labels: labels, avatars: avatars, sample: sample)
+        categories = ClientNotificationCategories(account, engine: engine, labels: labels, avatars: avatars, sample: sample, device: device)
         rules = ClientPrivacyRules(account, labels: labels, avatars: avatars)
         folders = ClientFolderSettings(account, engine: engine, labels: labels, avatars: avatars, store: { sample ? .complete() : $0.peers.requestUpdateChatListFilter(id: $1.id, filter: $1) })
         passwords = sample ? ClientSamplePasswords() : engine.auth
@@ -193,14 +193,14 @@ final class ClientAccount: LoomAppDataBackend {
 
     private func notifications() -> Signal<Value, NoError> {
         categories.load()
-        return combineLatest(categories.global, categories.exceptions) |> map { global, exceptions in
+        return combineLatest(categories.global, categories.exceptions, categories.onThisDevice, accounts |> map(\.count) |> distinctUntilChanged) |> map { global, exceptions, device, count in
             let stories = global.privateChats.storySettings.mute
-            return [
-                "loaded": true, "authorization": "authorized", "accountCount": 1, "allAccounts": true, "privateChatsEnabled": .bool(global.privateChats.enabled), "groupChatsEnabled": .bool(global.groupChats.enabled),
+            return .record(LoomRecord(device.merging([
+                "loaded": true, "accountCount": .int(count), "privateChatsEnabled": .bool(global.privateChats.enabled), "groupChatsEnabled": .bool(global.groupChats.enabled),
                 "channelsEnabled": .bool(global.channels.enabled), "storiesMute": .string(stories == .muted ? "muted" : stories == .unmuted ? "unmuted" : "default"),
                 "reactionMessages": .string("\(global.reactionSettings.messages)"), "contactsJoined": .bool(global.contactsJoined), "exceptions": .list(exceptions),
-                "enabled": false, "previews": false, "tone": "none", "attention": false, "showNotificationsOutOfFocus": true, "inAppSounds": false, "badge": false, "unreadTags": [], "unreadCountCategory": "chats",
-            ]
+                "inAppSounds": false, "badge": false, "unreadTags": [], "unreadCountCategory": "chats",
+            ]) { $1 }))
         }
     }
 
