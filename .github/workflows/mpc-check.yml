@@ -15,12 +15,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: { ref: a58cd0376d83520e6722db4a68aa4294d287e189, fetch-depth: 40, persist-credentials: false }
+        with: { ref: 77ac2b8878546d1a2d7a9b433848a705cfd54679, fetch-depth: 40, persist-credentials: false }
       - name: Loom and Dictator sources
         run: |
           git config --global url."https://github.com/".insteadOf git@github.com:
-          git fetch -q --depth 1 origin fead0f0663ed3be15910aef7799832aa0b50a255
-          git update-ref refs/remotes/origin/loom fead0f0663ed3be15910aef7799832aa0b50a255
+          git fetch -q --depth 1 origin 3c44385e90cbad0b29531cb0e3bf9ff41a295abe
+          git update-ref refs/remotes/origin/loom 3c44385e90cbad0b29531cb0e3bf9ff41a295abe
           for try in 1 2 3 4; do
             git submodule update --init --depth 1 -- packages/Loom && break
             [ $try = 4 ] && exit 1
@@ -123,7 +123,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MINE: before and after on ${{ matrix.os }}
         run: |
-          first=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '[.jobs[]|select((.runner_id // 0) > 0)]|sort_by(.started_at, .id)|.[0].name')
+          first=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '[.jobs[]|select((.runner_id // 0) > 0 and (.name|startswith("before and after")))]|sort_by(.started_at, .id)|.[0].name')
           echo "first: $first"
           [ "$first" = "$MINE" ] || echo "SPARE=1" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
@@ -134,7 +134,7 @@ jobs:
         run: cp -R ci/compare "$RUNNER_TEMP/compare" && rm -rf ci
       - uses: actions/checkout@v4
         if: env.SPARE != '1'
-        with: { ref: a58cd0376d83520e6722db4a68aa4294d287e189 }
+        with: { ref: 77ac2b8878546d1a2d7a9b433848a705cfd54679 }
       - name: Sources
         if: env.SPARE != '1'
         run: |
@@ -204,8 +204,8 @@ jobs:
         if: env.SPARE != '1'
         continue-on-error: true
         run: |
-          git fetch --quiet --depth 1 origin fead0f0663ed3be15910aef7799832aa0b50a255
-          git checkout --quiet fead0f0663ed3be15910aef7799832aa0b50a255
+          git fetch --quiet --depth 1 origin 3c44385e90cbad0b29531cb0e3bf9ff41a295abe
+          git checkout --quiet 3c44385e90cbad0b29531cb0e3bf9ff41a295abe
           git log -1 --oneline
           python3 -B "$RUNNER_TEMP/compare/raise_target.py"
           echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
@@ -224,7 +224,7 @@ jobs:
         run: |
           git checkout --quiet -- packages
           git clean -qfd packages/MediaPlayerCore/Tests
-          git checkout --quiet a58cd0376d83520e6722db4a68aa4294d287e189
+          git checkout --quiet 77ac2b8878546d1a2d7a9b433848a705cfd54679
           git log -1 --oneline
           python3 -B "$RUNNER_TEMP/compare/raise_target.py"
           echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
