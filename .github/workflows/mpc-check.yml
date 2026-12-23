@@ -1,0 +1,73 @@
+name: Media player audio check
+on:
+  push:
+    branches: [media-player-audio-check]
+permissions:
+  contents: read
+env:
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+  CARGO_PROFILE_RELEASE_STRIP: "false"
+  CI: "true"
+jobs:
+  mac:
+    name: ${{ matrix.side }}
+    runs-on: macos-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: before, ref: 6579eec8be7d80d5472a945bf87c7ef6fbb70607 }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ matrix.ref }}" }
+      - name: Sources
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.2.app
+          git config --global url."https://github.com/".insteadOf git@github.com:
+          git submodule update --init --depth 1 -- packages/Loom submodules/libtgvoip submodules/libprisma submodules/regex submodules/tlottie submodules/nova submodules/tgcalls
+          git clone --depth 1 --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/libvpx/libvpx
+          rm -rf submodules/telegram-ios/submodules/RingBuffer
+          ln -s ../../../packages/RingBuffer submodules/telegram-ios/submodules/RingBuffer
+      - uses: actions/cache/restore@v4
+        id: native
+        with:
+          path: ~/native.tar
+          key: mpc-native-v1-26.2
+      - name: Build native libraries
+        run: |
+          brew install --quiet meson nasm yasm autoconf automake libtool pkg-config || true
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("scripts/configure_frameworks.sh")
+          t = p.read_text()
+          t = re.sub(r'declare -a libs=\(.*\)', 'declare -a libs=("OpenSSL" "libopus" "libvpx" "mozjpeg" "libwebp" "dav1d" "ffmpeg" "mtproto-engine")', t)
+          t = re.sub(r'declare -a libname=\(.*\)', 'declare -a libname=("OpenSSLEncryption" "libopus" "libvpx" "Mozjpeg" "libwebp" "dav1d" "ffmpeg" "MTProtoEngine")', t)
+          t = "\n".join(l for l in t.split("\n") if not re.search(r"framework-(tinyasr|litehtml-parser)|/tinyasr/build.sh|litehtml-parser/build.sh|webrtc/build/src|libopus/webrtc", l))
+          p.write_text(t)
+          PY
+          if [ -f ~/native.tar ]; then tar -xf ~/native.tar; fi
+          bash scripts/configure_frameworks.sh > native.log 2>&1 || { tail -150 native.log; exit 1; }
+      - name: Pack native libraries
+        if: steps.native.outputs.cache-hit != 'true'
+        run: |
+          tar -cf ~/native.tar core-xprojects/*/build submodules/telegram-ios/third-party/mtproto-engine 2>/dev/null || true
+          ls -l ~/native.tar
+      - uses: actions/cache/save@v4
+        if: steps.native.outputs.cache-hit != 'true' && matrix.side == 'before'
+        with:
+          path: ~/native.tar
+          key: mpc-native-v1-26.2
+      - name: Test PlatformMac
+        run: swift test --package-path packages/PlatformMac --filter PlatformMacTests 2>&1 | grep -v '^\[' | tail -150
+        shell: bash
+      - name: Test MediaPlayerCore
+        if: always()
+        run: |
+          link=()
+          for a in core-xprojects/{libvpx/build/libvpx/lib,ffmpeg/build/ffmpeg/lib,libopus/build/libopus/lib,libwebp/build/libwebp/lib,Mozjpeg/build,openssl/build/openssl/lib,dav1d/build/dav1d/lib}/*.a; do link+=(-Xlinker "$PWD/$a"); done
+          link+=(-Xlinker -lbz2 -Xlinker -liconv)
+          set -o pipefail
+          swift test --package-path packages/MediaPlayerCore "${link[@]}" > mpc.log 2>&1 || { grep -E 'error:|Undefined symbol|referenced from|failed|passed' mpc.log | head -150; tail -40 mpc.log; exit 1; }
+          grep -E 'Test Case.*(passed|failed)|Executed' mpc.log | tail -200
