@@ -9,102 +9,124 @@ env:
   CARGO_PROFILE_RELEASE_STRIP: "false"
   CI: "true"
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  mac:
+    name: before and after on macos-15
+    runs-on: macos-15
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 0c22014477bb3ce7eb3bb711e071ca333fcdbf16, fetch-depth: 2, persist-credentials: false }
-      - name: Loom and Dictator sources
+        with: { path: ci }
+      - name: Keep the comparison harness
+        run: cp -R ci/compare "$RUNNER_TEMP/compare" && rm -rf ci
+      - uses: actions/checkout@v4
+        with: { ref: 0c22014477bb3ce7eb3bb711e071ca333fcdbf16 }
+      - name: Sources
         run: |
+          ls /Applications | grep Xcode
+          xcode=/Applications/Xcode_26.2.app
+          [ -d $xcode ] || xcode=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select --switch $xcode
+          swift --version
+          echo "XCODE_KEY=$(xcodebuild -version | tr -c 'A-Za-z0-9' '-')$(uname -m)" >> "$GITHUB_ENV"
           git config --global url."https://github.com/".insteadOf git@github.com:
-          git fetch -q --depth 1 origin 6579eec8be7d80d5472a945bf87c7ef6fbb70607
-          git update-ref refs/remotes/origin/loom 6579eec8be7d80d5472a945bf87c7ef6fbb70607
-          for try in 1 2 3 4; do
-            git submodule update --init --depth 1 -- packages/Loom && break
-            [ $try = 4 ] && exit 1
-            sleep $((try * 10))
-          done
-      - name: Lints
+          git submodule update --init --depth 1 -- packages/Loom submodules/libtgvoip submodules/libprisma submodules/regex submodules/tlottie submodules/nova submodules/tgcalls
+          git clone --depth 1 --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/libvpx/libvpx
+          rm -rf submodules/telegram-ios/submodules/RingBuffer
+          ln -s ../../../packages/RingBuffer submodules/telegram-ios/submodules/RingBuffer
+      - uses: actions/cache/restore@v4
+        id: native
+        with:
+          path: ~/native.tar
+          key: mpc-native-v1-${{ env.XCODE_KEY }}
+      - name: Build native libraries
         run: |
-          python3 -I - <<'PY'
-          import re, subprocess, sys
-          names = ["lint-swift-size", "lint-deps", "lint-libraries", "lint-platform", "lint-skin-coverage", "lint-skin-branches", "lint-native-ui", "lint-screen-registrations", "lint-portable"]
-          GREW = re.compile(r"^(.*?) (?:grew from \d+ to|is new \()\s*(\d+) lines")
-          def start(folder, name):
-              extra = ["--base", "origin/loom"] if name == "lint-native-ui" else []
-              return subprocess.Popen(["python3", "-B", "tools/" + name, "--ci", *extra], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-          def finish(jobs):
-              return {name: (job.communicate()[0], job.returncode) for name, job in jobs.items()}
-          def problems(text):
-              sizes, lines = {}, set()
-              for line in text.splitlines():
-                  match = GREW.match(line)
-                  if match:
-                      sizes[match[1]] = int(match[2])
-                  elif not re.match(r"Swift lines:|lint-deps: \d", line):  # totals, not problems
-                      line = re.sub(r"\bin \d+(?:\.\d+)? s\b", "", line)  # run time
-                      lines.add(re.sub(r":\d+(?::\d+)?:", ":", line))
-              return sizes, lines
-          results = finish({n: start(".", n) for n in names})
-          failed = [n for n in names if results[n][1]]
-          # A problem that loom already has is not this pull request's.
-          # Swift growth is reported but never fails (owner, 2026-12-21).
-          if failed:
-              base = "../loom-base"
-              subprocess.run(["git", "worktree", "add", "-q", "--detach", base, "origin/loom"], check=True)
-              for path in ("packages/Loom", "tools/agent-harness"):
-                  subprocess.run(["rm", "-rf", f"{base}/{path}"], check=True)
-                  subprocess.run(["cp", "-R", path, f"{base}/{path}"], check=True)
-              before = finish({n: start(base, n) for n in failed})
-          bad = False
-          for name in names:
-              text, code = results[name]
-              if not code:
-                  print("ok", name)
-                  continue
-              fresh = [text[-6000:]]
-              if before[name][1]:
-                  (sizes, lines), (old_sizes, old_lines) = problems(text), problems(before[name][0])
-                  fresh = [f"{unit}: {size} lines, {old_sizes.get(unit, 'within its limit')} on loom" for unit, size in sizes.items() if size > old_sizes.get(unit, 0)]
-                  fresh += sorted(lines - old_lines)
-              if name == "lint-swift-size" and code == 1 and problems(text)[0] and "Traceback" not in text:
-                  print("ok", name, "(growth is accepted)", *(f"{unit}: {size} lines" for unit, size in problems(text)[0].items()), sep="\n  ")
-                  continue
-              if fresh:
-                  bad = True
-                  print(f"FAILED {name}", *fresh, sep="\n  ")
-              else:
-                  print("ok", name, "(loom has open problems here, none added)")
-          sys.exit(bad)
+          brew install --quiet meson nasm yasm autoconf automake libtool pkg-config || true
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("scripts/configure_frameworks.sh")
+          t = p.read_text()
+          t = re.sub(r'declare -a libs=\(.*\)', 'declare -a libs=("OpenSSL" "libopus" "libvpx" "mozjpeg" "libwebp" "dav1d" "ffmpeg" "mtproto-engine")', t)
+          t = re.sub(r'declare -a libname=\(.*\)', 'declare -a libname=("OpenSSLEncryption" "libopus" "libvpx" "Mozjpeg" "libwebp" "dav1d" "ffmpeg" "MTProtoEngine")', t)
+          t = "\n".join(l for l in t.split("\n") if not re.search(r"framework-(tinyasr|litehtml-parser)|/tinyasr/build.sh|litehtml-parser/build.sh|webrtc/build/src|libopus/webrtc", l))
+          p.write_text(t)
           PY
-      - name: Localization accessors are up to date
+          if [ -f ~/native.tar ]; then tar -xf ~/native.tar; fi
+          bash scripts/configure_frameworks.sh > native.log 2>&1 || { tail -150 native.log; exit 1; }
+      - name: Pack native libraries
+        if: steps.native.outputs.cache-hit != 'true'
         run: |
-          python3 -I - <<'PY'
-          import os, subprocess, sys
-          base = "../loom-base"
-          def stale(folder):
-              subprocess.run(["python3", "-B", "tools/l10n", "gen"], cwd=folder, check=True)
-              text = subprocess.run(["git", "diff", "-U0", "--no-ext-diff", "--ignore-submodules=all"], cwd=folder, check=True, capture_output=True, text=True).stdout
-              files, path = {}, None
-              for line in text.splitlines():
-                  if line.startswith("diff --git "):
-                      path = line.split(" b/", 1)[1]
-                      files[path] = set()
-                  elif line[:1] in "+-" and not line.startswith(("+++ ", "--- ")):
-                      files[path].add(line)
-              return files
-          found = stale(".")
-          if found and not os.path.isdir(base):
-              subprocess.run(["git", "worktree", "add", "-q", "--detach", base, "origin/loom"], check=True)
-              subprocess.run(["rm", "-rf", base + "/packages/Loom"], check=True)
-              subprocess.run(["cp", "-R", "packages/Loom", base + "/packages/Loom"], check=True)
-          known = stale(base) if found else {}
-          fresh = {path: lines - known.get(path, set()) for path, lines in found.items()}
-          fresh = {path: lines for path, lines in fresh.items() if lines or path not in known}
-          for path, lines in fresh.items():
-              print("FAILED: run tools/l10n gen and commit", path, *sorted(lines)[:20], sep="\n  ")
-          if found and not fresh:
-              print("ok (loom has stale files here, none added)")
-          sys.exit(bool(fresh))
-          PY
+          tar -cf ~/native.tar core-xprojects/*/build submodules/telegram-ios/third-party/mtproto-engine 2>/dev/null || true
+          ls -l ~/native.tar
+      - uses: actions/cache/save@v4
+        if: steps.native.outputs.cache-hit != 'true'
+        with:
+          path: ~/native.tar
+          key: mpc-native-v1-${{ env.XCODE_KEY }}
+      - name: Audio inputs
+        run: |
+          brew install --quiet ffmpeg || true
+          mkdir -p "$RUNNER_TEMP/in" "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+          cd "$RUNNER_TEMP/in"
+          say -o voice.aiff "This is a voice message that is played through the old path and through the new path. Every sample has to match, at normal speed, at one and a half, and at double speed, and after every seek. One two three four five six seven eight nine ten."
+          ffmpeg -loglevel error -i voice.aiff -ac 1 -ar 48000 -c:a libopus voice.ogg
+          ffmpeg -loglevel error -f lavfi -i "aevalsrc=0.4*sin(2*PI*(220+40*t)*t)|0.3*sin(2*PI*330*t)+0.1*sin(2*PI*1870*t):s=44100:d=10" -ac 2 -c:a aac -b:a 192k music.m4a
+          ffmpeg -loglevel error -stream_loop -1 -i voice.ogg -t 10 -f s16le -ar 44100 -ac 2 voice.pcm
+          ffmpeg -loglevel error -i music.m4a -f s16le -ar 44100 -ac 2 music.pcm
+          ffprobe -hide_banner voice.ogg music.m4a
+          ls -l
+      - name: Link flags
+        run: |
+          link=""
+          for a in core-xprojects/{libvpx/build/libvpx/lib,ffmpeg/build/ffmpeg/lib,libopus/build/libopus/lib,libwebp/build/libwebp/lib,Mozjpeg/build,openssl/build/openssl/lib,dav1d/build/dav1d/lib}/*.a; do link="$link -Xlinker $PWD/$a"; done
+          echo "LINK=$link -Xlinker -lbz2 -Xlinker -liconv" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/run.sh" <<'SH'
+          "$@" > run.log 2>&1
+          status=$?
+          grep -E "error:|Undefined symbol|referenced from|Test Case.*(failed|skipped)|Executed|Test run with" run.log | head -150
+          [ $status = 0 ] || tail -40 run.log
+          exit $status
+          SH
+      - name: Before, tests
+        continue-on-error: true
+        run: |
+          git fetch --quiet --depth 1 origin 6579eec8be7d80d5472a945bf87c7ef6fbb70607
+          git checkout --quiet 6579eec8be7d80d5472a945bf87c7ef6fbb70607
+          git log -1 --oneline
+          echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
+          echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
+          echo "PlatformMac=$a MediaPlayerCore=$b"; [ $a = 0 ] && [ $b = 0 ]
+      - name: Before, rendered samples
+        continue-on-error: true
+        run: |
+          python3 -B "$RUNNER_TEMP/compare/patch_before.py"
+          cp "$RUNNER_TEMP/compare/PlaybackComparisonTests.swift" "$RUNNER_TEMP/compare/SubjectBefore.swift" packages/MediaPlayerCore/Tests/MediaPlayerCoreTests/
+          COMPARE_IN="$RUNNER_TEMP/in" COMPARE_OUT="$RUNNER_TEMP/before" bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore --filter PlaybackComparisonTests $LINK
+      - name: After, tests
+        if: always()
+        continue-on-error: true
+        run: |
+          git checkout --quiet -- packages
+          git clean -qfd packages/MediaPlayerCore/Tests
+          git checkout --quiet 0c22014477bb3ce7eb3bb711e071ca333fcdbf16
+          git log -1 --oneline
+          echo "== PlatformMac"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformMac --filter PlatformMacTests; a=$?
+          echo "== PlatformServices"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/PlatformServices; c=$?
+          echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
+          echo "PlatformMac=$a PlatformServices=$c MediaPlayerCore=$b"; [ $a = 0 ] && [ $b = 0 ] && [ $c = 0 ]
+      - name: After, rendered samples
+        if: always()
+        continue-on-error: true
+        run: |
+          python3 -B "$RUNNER_TEMP/compare/add_platform_mac.py"
+          cp "$RUNNER_TEMP/compare/PlaybackComparisonTests.swift" "$RUNNER_TEMP/compare/SubjectAfter.swift" packages/MediaPlayerCore/Tests/MediaPlayerCoreTests/
+          COMPARE_IN="$RUNNER_TEMP/in" COMPARE_OUT="$RUNNER_TEMP/after" bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore --filter PlaybackComparisonTests $LINK
+      - name: Compare
+        if: always()
+        run: python3 -B "$RUNNER_TEMP/compare/compare.py" "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+      - name: Build the players' callers
+        if: always()
+        run: |
+          git checkout --quiet -- packages
+          git clean -qfd packages/MediaPlayerCore/Tests
+          bash "$RUNNER_TEMP/run.sh" swift build --package-path packages/TelegramMedia --target TelegramMedia
