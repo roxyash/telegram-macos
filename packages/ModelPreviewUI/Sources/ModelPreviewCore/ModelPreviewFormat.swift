@@ -2,12 +2,12 @@ import Foundation
 import PlatformServices
 
 public enum ModelPreviewFormat {
-    public static let sceneKitExtensions: Set<String> = ["usdz", "usd", "usda", "usdc"]
-    public static let modelIOExtensions: Set<String> = ["obj", "stl", "ply"]
+    public static let usdExtensions: Set<String> = ["usdz", "usd", "usda", "usdc"]
+    public static let meshExtensions: Set<String> = ["obj", "stl", "ply"]
     public static let gltfExtensions: Set<String> = ["gltf", "glb"]
 
     public static var supportedExtensions: Set<String> {
-        return sceneKitExtensions.union(modelIOExtensions)
+        return usdExtensions.union(meshExtensions)
     }
 
     public static var importExtensions: Set<String> {

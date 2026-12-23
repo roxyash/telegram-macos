@@ -22,15 +22,24 @@ let package = Package(
         .library(name: "ModelPreviewCore", targets: ["ModelPreviewCore"]),
         .library(name: "ModelPreviewImport", targets: ["ModelPreviewImport"]),
     ],
-    dependencies: portableOnly ? [] : [
-        .package(name: "BoundedInflate", path: "../BoundedInflate"),
+    dependencies: [
         .package(name: "Loom", path: "../Loom"),
+    ] + (portableOnly ? [] : [
+        .package(name: "BoundedInflate", path: "../BoundedInflate"),
         .package(name: "LoomTelegram", path: "../LoomTelegram"), .package(name: "LoomAppKit", path: "../LoomAppKit"),
         .package(name: "PlatformMac", path: "../PlatformMac"), .package(name: "PlatformServices", path: "../PlatformServices"),
-    ] + deps.map { .package(name: $0.0, path: $0.1) },
+    ] + deps.map { .package(name: $0.0, path: $0.1) }),
     targets: [
         .target(name: "ModelPreviewPolicy"),
         .testTarget(name: "ModelPreviewPolicyTests", dependencies: ["ModelPreviewPolicy"]),
+        .target(name: "ModelPreviewReaders", dependencies: [
+            .product(name: "LoomModelPayload", package: "Loom"),
+        ]),
+        .testTarget(name: "ModelPreviewReadersTests", dependencies: [
+            "ModelPreviewReaders",
+            .product(name: "LoomGLTF", package: "Loom"),
+            .product(name: "LoomModelPayload", package: "Loom"),
+        ], exclude: ["Fixtures"]),
     ] + (portableOnly ? [] : [
         .target(
             name: "ModelPreviewCore",
@@ -46,8 +55,9 @@ let package = Package(
             name: "ModelPreviewImport",
             dependencies: [
                 "ModelPreviewCore",
+                "ModelPreviewReaders",
                 .product(name: "IsolatedXPC", package: "PlatformMac"),
-                .product(name: "PlatformModelMac", package: "PlatformMac"),
+                .product(name: "PlatformRasterMac", package: "PlatformMac"),
                 .product(name: "PlatformServices", package: "PlatformServices"),
                 .product(name: "LoomGLTF", package: "Loom"),
             ],
