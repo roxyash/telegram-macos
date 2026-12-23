@@ -4,23 +4,40 @@ on:
     branches: [media-player-audio-check]
 permissions:
   contents: read
+  actions: read
 env:
   CMAKE_POLICY_VERSION_MINIMUM: "3.5"
   CARGO_PROFILE_RELEASE_STRIP: "false"
   CI: "true"
 jobs:
   mac:
-    name: before and after on macos-15
-    runs-on: macos-15
+    name: before and after on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-15-intel]
     steps:
+      - name: One runner is enough
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINE: before and after on ${{ matrix.os }}
+        run: |
+          first=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '[.jobs[]|select((.runner_id // 0) > 0)]|sort_by(.started_at, .id)|.[0].name')
+          echo "first: $first"
+          [ "$first" = "$MINE" ] || echo "SPARE=1" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        if: env.SPARE != '1'
         with: { path: ci }
       - name: Keep the comparison harness
+        if: env.SPARE != '1'
         run: cp -R ci/compare "$RUNNER_TEMP/compare" && rm -rf ci
       - uses: actions/checkout@v4
+        if: env.SPARE != '1'
         with: { ref: 0c22014477bb3ce7eb3bb711e071ca333fcdbf16 }
       - name: Sources
+        if: env.SPARE != '1'
         run: |
           ls /Applications | grep Xcode
           xcode=/Applications/Xcode_26.2.app
@@ -35,11 +52,13 @@ jobs:
           rm -rf submodules/telegram-ios/submodules/RingBuffer
           ln -s ../../../packages/RingBuffer submodules/telegram-ios/submodules/RingBuffer
       - uses: actions/cache/restore@v4
+        if: env.SPARE != '1'
         id: native
         with:
           path: ~/native.tar
           key: mpc-native-v1-${{ env.XCODE_KEY }}
       - name: Build native libraries
+        if: env.SPARE != '1'
         run: |
           brew install --quiet meson nasm yasm autoconf automake libtool pkg-config || true
           python3 - <<'PY'
@@ -54,16 +73,17 @@ jobs:
           if [ -f ~/native.tar ]; then tar -xf ~/native.tar; fi
           bash scripts/configure_frameworks.sh > native.log 2>&1 || { tail -150 native.log; exit 1; }
       - name: Pack native libraries
-        if: steps.native.outputs.cache-hit != 'true'
+        if: env.SPARE != '1' && steps.native.outputs.cache-hit != 'true'
         run: |
           tar -cf ~/native.tar core-xprojects/*/build submodules/telegram-ios/third-party/mtproto-engine 2>/dev/null || true
           ls -l ~/native.tar
       - uses: actions/cache/save@v4
-        if: steps.native.outputs.cache-hit != 'true'
+        if: env.SPARE != '1' && steps.native.outputs.cache-hit != 'true'
         with:
           path: ~/native.tar
           key: mpc-native-v1-${{ env.XCODE_KEY }}
       - name: Link flags
+        if: env.SPARE != '1'
         run: |
           link=""
           for a in core-xprojects/{libvpx/build/libvpx/lib,ffmpeg/build/ffmpeg/lib,libopus/build/libopus/lib,libwebp/build/libwebp/lib,Mozjpeg/build,openssl/build/openssl/lib,dav1d/build/dav1d/lib}/*.a; do link="$link -Xlinker $PWD/$a"; done
@@ -76,11 +96,13 @@ jobs:
           exit $status
           SH
       - name: Audio inputs
+        if: env.SPARE != '1'
         continue-on-error: true
         run: |
           mkdir -p "$RUNNER_TEMP/in" "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
           bash "$RUNNER_TEMP/compare/inputs.sh"
       - name: Before, tests
+        if: env.SPARE != '1'
         continue-on-error: true
         run: |
           git fetch --quiet --depth 1 origin 6579eec8be7d80d5472a945bf87c7ef6fbb70607
@@ -91,14 +113,14 @@ jobs:
           echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
           echo "PlatformMac=$a MediaPlayerCore=$b"; [ $a = 0 ] && [ $b = 0 ]
       - name: Before, rendered samples
-        if: always()
+        if: ${{ always() && env.SPARE != '1' }}
         continue-on-error: true
         run: |
           python3 -B "$RUNNER_TEMP/compare/patch_before.py"
           cp "$RUNNER_TEMP/compare/PlaybackComparisonTests.swift" "$RUNNER_TEMP/compare/SubjectBefore.swift" packages/MediaPlayerCore/Tests/MediaPlayerCoreTests/
           COMPARE_IN="$RUNNER_TEMP/in" COMPARE_OUT="$RUNNER_TEMP/before" bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore --filter PlaybackComparisonTests $LINK
       - name: After, tests
-        if: always()
+        if: ${{ always() && env.SPARE != '1' }}
         continue-on-error: true
         run: |
           git checkout --quiet -- packages
@@ -111,17 +133,17 @@ jobs:
           echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
           echo "PlatformMac=$a PlatformServices=$c MediaPlayerCore=$b"; [ $a = 0 ] && [ $b = 0 ] && [ $c = 0 ]
       - name: After, rendered samples
-        if: always()
+        if: ${{ always() && env.SPARE != '1' }}
         continue-on-error: true
         run: |
           python3 -B "$RUNNER_TEMP/compare/add_platform_mac.py"
           cp "$RUNNER_TEMP/compare/PlaybackComparisonTests.swift" "$RUNNER_TEMP/compare/SubjectAfter.swift" packages/MediaPlayerCore/Tests/MediaPlayerCoreTests/
           COMPARE_IN="$RUNNER_TEMP/in" COMPARE_OUT="$RUNNER_TEMP/after" bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore --filter PlaybackComparisonTests $LINK
       - name: Compare
-        if: always()
+        if: ${{ always() && env.SPARE != '1' }}
         run: python3 -B "$RUNNER_TEMP/compare/compare.py" "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
       - name: Build the players' callers
-        if: always()
+        if: ${{ always() && env.SPARE != '1' }}
         run: |
           git checkout --quiet -- packages
           git clean -qfd packages/MediaPlayerCore/Tests
