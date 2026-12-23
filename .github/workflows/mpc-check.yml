@@ -63,18 +63,6 @@ jobs:
         with:
           path: ~/native.tar
           key: mpc-native-v1-${{ env.XCODE_KEY }}
-      - name: Audio inputs
-        run: |
-          brew install --quiet ffmpeg || true
-          mkdir -p "$RUNNER_TEMP/in" "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
-          cd "$RUNNER_TEMP/in"
-          say -o voice.aiff "This is a voice message that is played through the old path and through the new path. Every sample has to match, at normal speed, at one and a half, and at double speed, and after every seek. One two three four five six seven eight nine ten."
-          ffmpeg -loglevel error -i voice.aiff -ac 1 -ar 48000 -c:a libopus voice.ogg
-          ffmpeg -loglevel error -f lavfi -i "aevalsrc=0.4*sin(2*PI*(220+40*t)*t)|0.3*sin(2*PI*330*t)+0.1*sin(2*PI*1870*t):s=44100:d=10" -ac 2 -c:a aac -b:a 192k music.m4a
-          ffmpeg -loglevel error -stream_loop -1 -i voice.ogg -t 10 -f s16le -ar 44100 -ac 2 voice.pcm
-          ffmpeg -loglevel error -i music.m4a -f s16le -ar 44100 -ac 2 music.pcm
-          ffprobe -hide_banner voice.ogg music.m4a
-          ls -l
       - name: Link flags
         run: |
           link=""
@@ -87,6 +75,11 @@ jobs:
           [ $status = 0 ] || tail -40 run.log
           exit $status
           SH
+      - name: Audio inputs
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/in" "$RUNNER_TEMP/before" "$RUNNER_TEMP/after"
+          bash "$RUNNER_TEMP/compare/inputs.sh"
       - name: Before, tests
         continue-on-error: true
         run: |
@@ -98,6 +91,7 @@ jobs:
           echo "== MediaPlayerCore"; bash "$RUNNER_TEMP/run.sh" swift test --package-path packages/MediaPlayerCore $LINK; b=$?
           echo "PlatformMac=$a MediaPlayerCore=$b"; [ $a = 0 ] && [ $b = 0 ]
       - name: Before, rendered samples
+        if: always()
         continue-on-error: true
         run: |
           python3 -B "$RUNNER_TEMP/compare/patch_before.py"
