@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-        with: { ref: 76d36a968af63464f44a7d5384b4a27e68d97453, fetch-depth: 2, persist-credentials: false }
+        with: { ref: eb865b6b21efc03903119f4f82cbbb42215adb35, fetch-depth: 2, persist-credentials: false }
       - name: Loom and Dictator sources
         run: |
           git config --global url."https://github.com/".insteadOf git@github.com:
@@ -29,7 +29,7 @@ jobs:
         run: |
           python3 -I - <<'PY'
           import re, subprocess, sys
-          names = ["lint-swift-size", "lint-deps", "lint-libraries", "lint-platform", "lint-skin-coverage", "lint-skin-branches", "lint-native-ui", "lint-screen-registrations"]
+          names = ["lint-swift-size", "lint-deps", "lint-libraries", "lint-platform", "lint-skin-coverage", "lint-skin-branches", "lint-native-ui", "lint-screen-registrations", "lint-portable"]
           GREW = re.compile(r"^(.*?) (?:grew from \d+ to|is new \()\s*(\d+) lines")
           def start(folder, name):
               extra = ["--base", "origin/loom"] if name == "lint-native-ui" else []
