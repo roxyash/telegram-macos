@@ -144,9 +144,8 @@ public final class RemoteAnimations: LocalBundleRemoteSource {
 
     private weak var account: Account?
     private var channel: ChannelState = .unknown
-    private var pending: [String] = []
+    private var downloads = RemoteAnimationsDownloadQueue()
     private var running: String?
-    private var failures: [String: (count: Int, at: Double)] = [:]
     private var waiters: [String: Bag<(Data) -> Void>] = [:]
     private let resolveDisposable = MetaDisposable()
     private let loadDisposable = MetaDisposable()
@@ -297,7 +296,7 @@ public final class RemoteAnimations: LocalBundleRemoteSource {
             if self.account !== account {
                 self.account = account
                 self.channel = .unknown
-                self.failures.removeAll()
+                self.downloads.forgetFailures()
                 self.resolveDisposable.set(nil)
                 self.loadDisposable.set(nil)
                 self.running = nil
@@ -317,7 +316,7 @@ public final class RemoteAnimations: LocalBundleRemoteSource {
             guard let self = self else {
                 return
             }
-            self.failures.removeAll()
+            self.downloads.forgetFailures()
             self.runNext()
         }))
         self.prefetchDisposable.set((Signal<Void, NoError>.single(Void()) |> delay(15.0, queue: self.queue)).start(next: { [weak self] in
@@ -412,48 +411,18 @@ public final class RemoteAnimations: LocalBundleRemoteSource {
 
     private func request(_ names: [String], urgent: Bool) {
         assert(self.queue.isCurrent())
-        let missing = names.filter { !self.isAvailable(key: $0) }
-        if urgent {
-            self.pending.removeAll(where: { missing.contains($0) })
-            self.pending.insert(contentsOf: missing, at: 0)
-        } else {
-            for name in missing where !self.pending.contains(name) {
-                self.pending.append(name)
-            }
-        }
+        self.downloads.request(names.filter { !self.isAvailable(key: $0) }, urgent: urgent)
         self.runNext()
     }
 
-    private static func backoff(_ count: Int) -> Double {
-        return min(600.0, 15.0 * pow(2.0, Double(max(0, count - 1))))
-    }
-
     private func scheduleRetry() {
-        let now = Date.timeIntervalSinceReferenceDate
-        let next = self.pending.compactMap { name -> Double? in
-            guard let failure = self.failures[name] else {
-                return nil
-            }
-            return failure.at + RemoteAnimations.backoff(failure.count) - now
-        }.min()
-        guard let delayValue = next else {
+        guard let delayValue = self.downloads.retryDelay(at: Date.timeIntervalSinceReferenceDate) else {
             self.retryDisposable.set(nil)
             return
         }
-        self.retryDisposable.set((Signal<Void, NoError>.single(Void()) |> delay(max(1.0, delayValue), queue: self.queue)).start(next: { [weak self] in
+        self.retryDisposable.set((Signal<Void, NoError>.single(Void()) |> delay(delayValue, queue: self.queue)).start(next: { [weak self] in
             self?.runNext()
         }))
-    }
-
-    private func markFailed(_ names: [String]) {
-        let now = Date.timeIntervalSinceReferenceDate
-        for name in names {
-            let count = (self.failures[name]?.count ?? 0) + 1
-            self.failures[name] = (count, now)
-            if !self.pending.contains(name) {
-                self.pending.append(name)
-            }
-        }
     }
 
     private func runNext() {
@@ -462,9 +431,7 @@ public final class RemoteAnimations: LocalBundleRemoteSource {
             return
         }
         let now = Date.timeIntervalSinceReferenceDate
-        let available = self.pending.filter { self.isAvailable(key: $0) }
-        self.pending.removeAll(where: { available.contains($0) })
-        for name in available {
+        for name in self.downloads.takeAll(where: { self.isAvailable(key: $0) }) {
             guard let bag = self.waiters[name], let data = self.verifiedData(key: name) else {
                 continue
             }
@@ -473,12 +440,7 @@ public final class RemoteAnimations: LocalBundleRemoteSource {
                 waiter(data)
             }
         }
-        guard let index = self.pending.firstIndex(where: { name in
-            guard let failure = self.failures[name] else {
-                return true
-            }
-            return now - failure.at >= RemoteAnimations.backoff(failure.count)
-        }) else {
+        guard let name = self.downloads.next(at: now) else {
             self.scheduleRetry()
             return
         }
@@ -504,7 +466,7 @@ public final class RemoteAnimations: LocalBundleRemoteSource {
                     self.channel = .resolved(peer.id)
                 } else if peer == nil {
                     self.channel = .unknown
-                    self.markFailed(self.pending)
+                    self.downloads.fail(self.downloads.pending, at: Date.timeIntervalSinceReferenceDate)
                 } else {
                     Logger.shared.log("RemoteAnimations", "@\(username) resolved to another peer, remote animations are off")
                     self.channel = .unavailable
@@ -512,7 +474,7 @@ public final class RemoteAnimations: LocalBundleRemoteSource {
                 self.runNext()
             }))
         case let .resolved(peerId):
-            let name = self.pending.remove(at: index)
+            self.downloads.start(name)
             guard let entry = self.entries[name] else {
                 self.runNext()
                 return
@@ -524,14 +486,14 @@ public final class RemoteAnimations: LocalBundleRemoteSource {
                 }
                 self.running = nil
                 if let data = data {
-                    self.failures.removeValue(forKey: name)
+                    self.downloads.succeed(name)
                     if let bag = self.waiters.removeValue(forKey: name) {
                         for waiter in bag.copyItems() {
                             waiter(data)
                         }
                     }
                 } else {
-                    self.markFailed([name])
+                    self.downloads.fail([name], at: Date.timeIntervalSinceReferenceDate)
                 }
                 self.runNext()
             }))

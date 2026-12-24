@@ -23,6 +23,8 @@
  "packages/ChatMessageContent:tests": "Owner 2026-12-21: community cross-platform tasks may add portable code and tests; prefer deletions",
  "packages/ChatHistoryModel:sources": "Cross-platform #1542: the ChatTranslation module takes the translation helpers of ChatModeTypes and ChatUI, which lose the same code",
  "packages/ChatHistoryModel:tests": "Cross-platform #1542: tests of the ChatTranslation module that run on Linux against a local account",
+ "packages/LocalAnimations:sources": "Cross-platform #1542: the order and the pauses of remote animation downloads are a value type of their own, tested on Linux",
+ "packages/LocalAnimations:tests": "Cross-platform #1542: tests of the manifest and of the download order that run on Linux",
  "packages/ChatModeTypes:tests": "Owner 2026-12-21: community cross-platform tasks may add portable code and tests; prefer deletions",
  "packages/ChatUI:sources": "Owner 2026-12-21: community cross-platform tasks may add portable code and tests; prefer deletions",
  "packages/ChatUI:tests": "Owner 2026-12-21: community cross-platform tasks may add portable code and tests; prefer deletions (the chat history machine adds its reducer tests)",
