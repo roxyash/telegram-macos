@@ -4934,7 +4934,7 @@
 			files = ();
 			inputPaths = (
 				"$(SRCROOT)/tools/remote-animations/manifest.py",
-				"$(SRCROOT)/packages/LocalAnimations/Sources/LocalAnimations/Resources/remote_animations.json",
+				"$(SRCROOT)/packages/LocalAnimations/Sources/RemoteAnimationFiles/Resources/remote_animations.json",
 			);
 			name = "Strip Remote Animations";
 			outputPaths = (

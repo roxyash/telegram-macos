@@ -1,39 +1,52 @@
 #if DEBUG
 import Foundation
 
-struct RemoteAnimationsPostedDocument {
+package struct RemoteAnimationsPostedDocument {
     let messageId: Int32
     let fileName: String?
     let caption: String
     let size: Int64
     let data: () -> Data?
+
+    package init(messageId: Int32, fileName: String?, caption: String, size: Int64, data: @escaping () -> Data?) {
+        self.messageId = messageId
+        self.fileName = fileName
+        self.caption = caption
+        self.size = size
+        self.data = data
+    }
 }
 
-struct RemoteAnimationsHistoryWindow {
+package struct RemoteAnimationsHistoryWindow {
     let messageIds: [Int32]
     let documents: [RemoteAnimationsPostedDocument]
+
+    package init(messageIds: [Int32], documents: [RemoteAnimationsPostedDocument]) {
+        self.messageIds = messageIds
+        self.documents = documents
+    }
 }
 
-enum RemoteAnimationsSendResult {
+package enum RemoteAnimationsSendResult {
     case left
     case failed
     case timedOut
 }
 
-final class RemoteAnimationsUploadPlan {
-    struct Outcome {
-        let posted: [String: Int32]
-        let unconfirmed: [String]
-        let mismatched: [String]
-        let postsMade: Int
-        let stoppedEarly: Bool
-        let historyReadable: Bool
+package final class RemoteAnimationsUploadPlan {
+    package struct Outcome {
+        package let posted: [String: Int32]
+        package let unconfirmed: [String]
+        package let mismatched: [String]
+        package let postsMade: Int
+        package let stoppedEarly: Bool
+        package let historyReadable: Bool
     }
 
-    static let postedSuffix = ".tgs.gz"
-    static let postedFileSuffix = ".bin"
+    package static let postedSuffix = ".tgs.gz"
+    package static let postedFileSuffix = ".bin"
 
-    static func uploadKey(name: String, ext: String) -> String {
+    package static func uploadKey(name: String, ext: String) -> String {
         return ext == "tgs" ? name : remoteResourceKey(name: name, ext: ext)
     }
 
@@ -53,7 +66,7 @@ final class RemoteAnimationsUploadPlan {
     private var mismatched = Set<String>()
     private var postsMade = 0
 
-    init(files: [(name: String, bytes: Data)], confirmAttempts: Int = 6, confirmInterval: TimeInterval = 10, postDelay: TimeInterval = 2, send: @escaping (String, Data) -> RemoteAnimationsSendResult, scan: @escaping (Int32) -> RemoteAnimationsHistoryWindow?, sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }, log: @escaping (String) -> Void) {
+    package init(files: [(name: String, bytes: Data)], confirmAttempts: Int = 6, confirmInterval: TimeInterval = 10, postDelay: TimeInterval = 2, send: @escaping (String, Data) -> RemoteAnimationsSendResult, scan: @escaping (Int32) -> RemoteAnimationsHistoryWindow?, sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }, log: @escaping (String) -> Void) {
         self.files = files
         self.confirmAttempts = confirmAttempts
         self.confirmInterval = confirmInterval
@@ -139,7 +152,7 @@ final class RemoteAnimationsUploadPlan {
         return true
     }
 
-    func run() -> Outcome {
+    package func run() -> Outcome {
         guard self.readAll() else {
             return self.outcome(stoppedEarly: true, historyReadable: false)
         }

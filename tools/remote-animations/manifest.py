@@ -7,7 +7,7 @@ import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-MANIFEST = os.path.join(ROOT, 'packages/LocalAnimations/Sources/LocalAnimations/Resources/remote_animations.json')
+MANIFEST = os.path.join(ROOT, 'packages/LocalAnimations/Sources/RemoteAnimationFiles/Resources/remote_animations.json')
 ASSETS = os.path.join(ROOT, 'Telegram-Mac/Assets.xcassets')
 SEARCH = ['Resources', 'Telegram-Mac/Assets.xcassets', 'TelegramShare', 'packages']
 

@@ -1,8 +1,12 @@
 import Foundation
 import ContentDigest
 
-func remoteAnimationSha256(_ data: Data) -> String {
+package func remoteAnimationSha256(_ data: Data) -> String {
     SHA256Digest.hexadecimal(SHA256Digest.hash(data))
+}
+
+private func readBytes(_ descriptor: Int32, into buffer: inout [UInt8], count: Int) -> Int {
+    read(descriptor, &buffer, count)
 }
 
 final class RemoteAnimationsCache {
@@ -33,7 +37,7 @@ final class RemoteAnimationsCache {
         var chunk = [UInt8](repeating: 0, count: min(capacity, 1 << 16))
         while buffer.count < capacity {
             let wanted = min(chunk.count, capacity - buffer.count)
-            let count = Darwin.read(descriptor, &chunk, wanted)
+            let count = readBytes(descriptor, into: &chunk, count: wanted)
             if count < 0 || count > wanted {
                 return nil
             }

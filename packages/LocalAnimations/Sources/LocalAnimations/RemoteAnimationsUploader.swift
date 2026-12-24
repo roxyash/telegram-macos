@@ -72,7 +72,8 @@ private final class RemoteAnimationsUploadJob {
 
     private let manifestURL = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
-        .appendingPathComponent("Resources/remote_animations.json")
+        .deletingLastPathComponent()
+        .appendingPathComponent("RemoteAnimationFiles/Resources/remote_animations.json")
 
     private let dump: String?
 

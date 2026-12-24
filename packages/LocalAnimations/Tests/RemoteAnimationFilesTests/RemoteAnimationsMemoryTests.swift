@@ -1,5 +1,5 @@
 import XCTest
-@testable import LocalAnimations
+@testable import RemoteAnimationFiles
 
 final class RemoteAnimationsMemoryTests: XCTestCase {
     private func data(_ count: Int) -> Data {
