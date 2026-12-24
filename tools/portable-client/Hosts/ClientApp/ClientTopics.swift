@@ -8,6 +8,7 @@ struct ClientTopic {
     let id: Int64
     let data: MessageHistoryThreadData
     let message: Message?
+    var counters: [MessageCounterKind: MessageCounterStats] = [:]
     var isPinned = false
     var isMuted = false
 }
@@ -87,13 +88,13 @@ final class ClientTopics {
     }
 
     func forum(_ peerId: PeerId) -> Signal<ClientForum, NoError> {
-        let key = PostboxViewKey.messageHistoryThreadIndex(id: peerId, summaryComponents: ChatListEntrySummaryComponents(counterKinds: [])), chat = PostboxViewKey.basicPeer(peerId)
+        let key = PostboxViewKey.messageHistoryThreadIndex(id: peerId, summaryComponents: ChatListEntrySummaryComponents(counterKinds: [.mention, .reaction, .pollVote])), chat = PostboxViewKey.basicPeer(peerId)
         return account.postbox.combinedView(keys: [key, chat]) |> map { views in
             guard let view = views.views[key] as? MessageHistoryThreadIndexView else { return ClientForum(isLoading: true) }
             let peer = (views.views[chat] as? BasicPeerView)?.peer, isManaged = (peer as? TelegramChannel)?.hasPermission(.manageTopics) == true
             return ClientForum(peer: peer, isLoading: view.isLoading, topics: view.items.compactMap { item in
                 guard let data = item.info.get(MessageHistoryThreadData.self), !data.isHidden || isManaged else { return nil }
-                return ClientTopic(id: item.id, data: data, message: item.topMessage, isPinned: item.pinnedIndex != nil, isMuted: data.isMuted(in: view.peerNotificationSettings))
+                return ClientTopic(id: item.id, data: data, message: item.topMessage, counters: item.messageCounters, isPinned: item.pinnedIndex != nil, isMuted: data.isMuted(in: view.peerNotificationSettings))
             })
         }
     }
@@ -102,10 +103,10 @@ final class ClientTopics {
         let title = topic.data.info.title, unread = topic.data.incomingUnreadCount
         let fields: [String: Value] = [
             "id": .string(PeerAndThreadId(peerId: peerId, threadId: topic.id).row), "kind": "chat", "peerKind": "topic", "peerId": .string(String(peerId.toInt64())), "avatar": "", "title": .string(title), "titleColor": "text", "label": .string(title),
-            "topicIcon": .string(ClientTopicIcon.suffix(topic.id, topic.data.info)), "topic": "", "inset": 50, "typing": .string(typing), "badge": .string(unread > 0 ? String(unread) : topic.data.isMarkedUnread ? " " : ""),
+            "topicIcon": .string(ClientTopicIcon.suffix(topic.id, topic.data.info)), "topic": "", "inset": 50, "typing": .string(typing),
             "tags": [], "timer": "", "canMove": false, "pinned": .bool(topic.isPinned), "muted": .bool(topic.isMuted), "online": false, "closed": .bool(topic.data.isClosed && topic.message != nil), "closedTopic": .bool(topic.data.isClosed),
         ]
-        var row = labels.line(topic.message, group: true).merging(fields) { $1 }
+        var row = labels.line(topic.message, group: true).merging(fields) { $1 }.merging(labels.marks(topic.counters, unread: Int(unread), isMarked: topic.data.isMarkedUnread)) { $1 }
         if row["sending"] != nil { row["outgoingRead"] = .bool(topic.message.map { $0.id.id <= topic.data.maxOutgoingReadId } ?? false) }
         return row
     }

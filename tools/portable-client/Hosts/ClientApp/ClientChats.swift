@@ -30,11 +30,13 @@ final class ClientChats {
     private var chosen: ((Value) -> Void)?
     private let forumMenu: ClientForumMenu
     var command: (PeerId, String) -> Void = { _, _ in }
+    let counters: ClientCounters
 
     init(_ app: ClientApp, account: Account, media: ClientMedia, avatars: ClientAvatars, open: @escaping (PeerAndThreadId, _ isForum: Bool) -> Void, menu: @escaping (PeerAndThreadId) -> Void, folderMenu: @escaping (ChatListFilter) -> Void) throws {
         (self.app, self.account, self.avatars) = (app, account, avatars)
         let topics = ClientTopics(app, account: account, media: media)
         self.topics = topics
+        counters = ClientCounters(account)
         labels = ClientLabels(app.strings, events: app.events, account: account.peerId)
         let source = ClientSource(["head": [], "pinned": [], "rest": [["id": "loading", "kind": "loading"]]])
         self.source = source
@@ -56,7 +58,12 @@ final class ClientChats {
         })
         measure.screen = screen
         screen.draw { [weak screen] name, canvas, rect in topics.draw(name, canvas, rect, on: screen) || avatars.draw(name, canvas, rect, on: screen) || media.custom(name, canvas, rect, on: screen) }
-        screen.settled = { [weak self] in self?.restore() ?? false }
+        screen.settled = { [weak self] in
+            guard let self else { return false }
+            let moved = self.restore()
+            self.counters.show(self.shown)
+            return moved
+        }
         screen.resized = { [weak screen] in screen?.show(["viewportWidth": .double(Double($0.width)), "viewportHeight": .double(Double($0.height))]) }
         page = { [weak self] in self?.more() }
         disable = { [weak self] in self?.command($0, "disable") }
@@ -173,6 +180,22 @@ final class ClientChats {
         return true
     }
 
+    private var shown: [PeerAndThreadId] {
+        guard let list = screen.scroller else { return [] }
+        let area = list.scrollOffset.y ..< list.scrollOffset.y + list.frame.height
+        var shown: [PeerAndThreadId] = []
+        list.forEachDescendant { element in
+            guard let place = PeerAndThreadId(row: element.style.id) else { return }
+            var top = element.frame.minY, parent = element.parent
+            while let outer = parent, outer !== list {
+                if !outer.kind.isTransparent { top += outer.frame.minY }
+                parent = outer.parent
+            }
+            if top < area.upperBound, top + element.frame.height > area.lowerBound { shown.append(place) }
+        }
+        return shown
+    }
+
     var ids: [PeerId] {
         guard case let .chats(view)? = latest else { return [] }
         return view.entries.reversed().compactMap { entry in
@@ -254,15 +277,15 @@ final class ClientChats {
     private func row(_ entry: ChatListEntry.MessageEntryData, pinned: Bool) -> [String: Value] {
         let id = entry.renderedPeer.peerId, peer = entry.renderedPeer.chatMainPeer, message = entry.messages.first
         let title = labels.title(peer), unread = Int(entry.readState?.state.count ?? 0), marked = entry.readState?.state.isUnread == true
-        let badge = unread > 0 ? String(unread) : marked ? " " : "", typing = typing[PeerActivitySpace(peerId: id, category: .global)] ?? ""
+        let typing = typing[PeerActivitySpace(peerId: id, category: .global)] ?? ""
         let topic = entry.forumTopicData?.info.data.get(MessageHistoryThreadData.self)?.info.title ?? ""
         let fields: [String: Value] = [
             "id": .string("chat-\(id.toInt64())"), "kind": "chat", "peerId": .string(String(id.toInt64())), "avatar": peer.map { .string(avatars.name($0)) } ?? .string("avatar:" + title), "title": .string(title), "titleColor": "text",
-            "typing": .string(typing), "badge": .string(badge), "label": .string(title), "tags": [], "timer": "", "topic": .string(topic), "topicIcon": "", "inset": 70, "canMove": false, "forum": .bool(ClientTopics.isListed(peer, nil)),
+            "typing": .string(typing), "label": .string(title), "tags": [], "timer": "", "topic": .string(topic), "topicIcon": "", "inset": 70, "canMove": false, "forum": .bool(ClientTopics.isListed(peer, nil)),
             "pinned": .bool(pinned), "muted": .bool(entry.isRemovedFromTotalUnreadCount), "failed": .bool(entry.hasFailed || message?.flags.contains(.Failed) == true), "online": .bool(online(entry.presence)),
-            "peerStatus": status(peer),
+            "peerStatus": status(peer), "archived": .bool(filled == .archive),
         ]
-        var row = labels.line(message, group: labels.isGroup(peer)).merging(fields) { $1 }
+        var row = labels.line(message, group: labels.isGroup(peer)).merging(fields) { $1 }.merging(labels.marks(entry.messageCounters, unread: unread, isMarked: marked)) { $1 }
         if let draftText = ClientDraftSync.previewText(from: entry.embeddedInterfaceState) {
             row["senderName"] = ""
             row["text"] = .list(ClientDraftSync.chatListSpans(label: labels.text("ChatList.Draft"), draftText: draftText))

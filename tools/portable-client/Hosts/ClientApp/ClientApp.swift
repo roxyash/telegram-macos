@@ -83,6 +83,11 @@ final class ClientApp {
         return true
     }
 
+    var isChatCovered: Bool {
+        guard let window else { return true }
+        return ["page", "dialog", "modal"].contains { window.value($0) != .null }
+    }
+
     private func escape() -> Bool {
         if let settings = screens["settings"], settings.editing, let window, ["menu", "dialog", "modal"].allSatisfy({ window.value($0) == .null }) {
             settings.show(["query": ""])

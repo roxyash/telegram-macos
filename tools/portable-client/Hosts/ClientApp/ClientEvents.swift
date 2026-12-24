@@ -6,7 +6,7 @@ import Postbox
 import TelegramCore
 
 final class ClientEvents {
-    private let shared, own, calls, separators: LoomDocumentEvaluator
+    private let shared, own, calls, rows, separators: LoomDocumentEvaluator
     private let separatorMetrics: Value
     private(set) lazy var callSizes = value(calls, "metrics", [:], slot: "layout")?.fields
     let fractions: [String: Int]
@@ -16,8 +16,8 @@ final class ClientEvents {
             let file = folder.appendingPathComponent(id + ".loom")
             return try LoomCompiler.compile(String(contentsOf: file, encoding: .utf8), modules: LoomScreenBuild.moduleFiles(root: folder), sourceID: file.path)
         }
-        func evaluator(_ id: String) throws -> LoomDocumentEvaluator {
-            LoomDocumentEvaluator(id: id, document: try document(id), environment: { strings }, libraries: .standard, trust: .app, memoizePureResults: 256)
+        func evaluator(_ id: String, _ source: Document? = nil) throws -> LoomDocumentEvaluator {
+            LoomDocumentEvaluator(id: id, document: try source ?? document(id), environment: { strings }, libraries: .standard, trust: .app, memoizePureResults: 256)
         }
         shared = try evaluator("chat.service.presentation")
         own = try evaluator("client.service")
@@ -25,12 +25,18 @@ final class ClientEvents {
         separators = try evaluator("chat.history.separator.layout")
         let metrics = try document("chat.history.metrics").meta
         separatorMetrics = .record(LoomRecord(Self.metrics.compactMapValues { metrics[$0] }))
-        fractions = try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: folder.deletingLastPathComponent().appendingPathComponent("assets/currencies.json")))
+        let assets = folder.deletingLastPathComponent().appendingPathComponent("assets"), prelude = try Prelude.cached(assets.appendingPathComponent("prelude/prelude.loom"))
+        rows = try evaluator("chatlist.shell", Screen.compile(folder.appendingPathComponent("chatlist.shell.loom"), prelude: prelude))
+        fractions = try JSONDecoder().decode([String: Int].self, from: Data(contentsOf: assets.appendingPathComponent("currencies.json")))
     }
 
     func shared(_ handler: String, _ facts: [String: Value]) -> Value? { value(shared, handler, facts) }
     func own(_ handler: String, _ facts: [String: Value]) -> Value? { value(own, handler, facts) }
     func call(_ facts: [String: Value]) -> [String: Value]? { value(calls, "present", facts, slot: "plan")?.fields }
+
+    func unreadBadge(_ count: Int, isMarked: Bool, hasMention: Bool) -> String {
+        rows.value("unreadBadge", [.int(count), .bool(isMarked), .bool(hasMention), false], slot: "decision")?.asString ?? ""
+    }
 
     func separatorSize(width: CGFloat) -> [String: Value]? {
         separators.value("separatorSize", [.double(Double(width)), false, true, separatorMetrics], slot: "layout")?.fields

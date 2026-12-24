@@ -52,6 +52,7 @@ final class ClientHistory {
 
     private static let page = 60
     private static let nearEnd: CGFloat = 80
+    private static var clientId: Int32 = 0
 
     let place: PeerAndThreadId
     let isScheduled: Bool
@@ -84,6 +85,12 @@ final class ClientHistory {
     private var loading = true
     private let isQuiet: Bool
     private let presence: ClientPresence
+    let counters: ClientCounters
+    private lazy var seen: ClientSeen = {
+        Self.clientId += 1
+        return ClientSeen(canRead: { [weak self] in self?.canRead == true }) { [engine, place, clientId = Self.clientId] in $0.request($1, threadId: place.threadId, clientId: clientId, engine: engine) }
+    }()
+    private weak var app: ClientApp?
     var isLoading: Bool { loading }
     var count: Int { rows.count }
     private var goal: Goal? = .unread
@@ -100,7 +107,8 @@ final class ClientHistory {
 
     init(_ app: ClientApp, account: Account, place: PeerAndThreadId, isScheduled: Bool = false, media: ClientMedia, avatars: ClientAvatars, topics: ClientTopics, delegate: ClientHistoryDelegate) throws {
         self.isScheduled = isScheduled
-        (self.media, self.avatars, isQuiet, presence) = (media, avatars, app.isWalking, app.presence)
+        (self.app, self.media, self.avatars, isQuiet, presence) = (app, media, avatars, app.isWalking, app.presence)
+        counters = ClientCounters(account)
         self.account = account
         self.place = place
         let peerId = place.peerId
@@ -231,6 +239,7 @@ final class ClientHistory {
             self?.header.hasScheduled = $0
             self?.present()
         }))
+        counters.show([place])
         load(account.viewTracker.aroundMessageOfInterestHistoryViewForLocation(place.location, count: Self.page))
     }
 
@@ -486,6 +495,7 @@ final class ClientHistory {
             }
         }
         rows = made
+        seen.forget()
         media.downloads.trim(made.compactMap { $0.file?.original?.resource })
         let shown = made.map { cache.row($0.key, $0.data, height: $0.height) }
         cache.trim(Set(made.map(\.key)))
@@ -532,6 +542,7 @@ final class ClientHistory {
         let moved = pursue(list)
         look(list)
         leave(opened && (later != nil || missesLater || list.maxScrollOffset - list.scrollOffset.y >= Self.nearEnd))
+        seen.look(.init(shown: rows(in: list), nearby: rows(in: list, around: list.frame.height))) { rows[$0].flatMap(ids).compactMap(message) }
         return moved
     }
 
@@ -596,7 +607,7 @@ final class ClientHistory {
                 reachesEnd = false
                 break
             }
-            last = row.tiles.last?.id ?? messages[row.key] ?? last
+            last = ids(row).last ?? last
         }
         guard !isScheduled else { return }
         if let index = reachesEnd ? entries.last?.index : entries.last(where: { $0.message.id == last })?.index { markRead(index) }
@@ -613,8 +624,22 @@ final class ClientHistory {
         DispatchQueue.main.async { [weak self] in self?.load(around: index) }
     }
 
+    private var canRead: Bool { !isQuiet && !isScheduled && presence.isUsed && app?.isChatCovered == false }
+
+    private func ids(_ row: ClientRow) -> [MessageId] { row.tiles.isEmpty ? messages[row.key].map { [$0] } ?? [] : row.tiles.map(\.id) }
+
+    private func rows(in list: Element, around margin: CGFloat = 0) -> Range<Int> {
+        var y = top(list), start = rows.count, end = 0
+        for (index, row) in rows.enumerated() {
+            if y < list.frame.height + margin { end = index + 1 }
+            y += row.height.rounded(.up)
+            if y > -margin { start = min(start, index) }
+        }
+        return min(start, end) ..< end
+    }
+
     private func markRead(_ index: MessageIndex) {
-        guard !isQuiet, presence.isUsed, let last = entries.last(where: { $0.index <= index && $0.message.effectivelyIncoming(account.peerId) })?.index, read.map({ $0 < last }) ?? true else { return }
+        guard canRead, let last = entries.last(where: { $0.index <= index && $0.message.effectivelyIncoming(account.peerId) })?.index, read.map({ $0 < last }) ?? true else { return }
         read = last
         if let thread { return thread.read(last) }
         let _ = engine.messages.applyMaxReadIndexInteractively(index: last).start()
