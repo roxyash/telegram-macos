@@ -216,6 +216,10 @@ extension MediaDecodeCommand.Kind {
 }
 
 public extension IsolatedHelper {
+    #if os(Linux)
+    static let mediaDecode = portableMediaDecode
+    static let mediaDecodeStandby = portableMediaDecodeStandby
+    #else
     static let mediaDecode = mediaDecode(named: "MediaDecodeService")
     static let mediaDecodeStandby = mediaDecode(named: "MediaDecodeStandbyService")
 
@@ -226,4 +230,5 @@ public extension IsolatedHelper {
         return IsolatedHelper(name: name, operations: MediaDecodeCommand.Kind.allCases.map(\.isolated), maximumConcurrentRequests: IsolatedHelper.concurrentRequestCeiling,
                               limits: limits, blamesCrashes: true, completesInOrder: true)
     }
+    #endif
 }
