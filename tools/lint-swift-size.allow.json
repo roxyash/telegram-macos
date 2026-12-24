@@ -204,6 +204,7 @@
  "packages/HostedRows:sources": "Owner 2026-12-21: community cross-platform tasks may add portable code and tests; prefer deletions",
  "packages/HostedRows:tests": "Owner 2026-12-21: community cross-platform tasks may add portable code and tests; prefer deletions",
  "packages/ChatMessageContent:sources": "Owner 2026-12-21: community cross-platform tasks may add portable code and tests; prefer deletions",
+ "packages/LocalAnimations:tests": "Cover the portable download queue, retry delays and checks of the bundled animation manifest (#1542)",
  "packages/LocalAnimations:sources": "Owner 2026-12-21: community cross-platform tasks may add portable code and tests; prefer deletions",
  "packages/ChatHistoryModel:sources": "Owner 2026-12-21: community cross-platform tasks may add portable code and tests; prefer deletions",
  "packages/ColorPalette:sources": "Cross-platform #1542: the reader of theme files moved here from TelegramTheme, so it builds and is tested on Linux"
