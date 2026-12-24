@@ -54,13 +54,13 @@ final class ClientMain {
     private var parameter: String?
     private var isStarted = false
     private var pendingTasks: ClientTodo.Pending = .init()
-    private var limits = EngineConfiguration.UserLimits.defaultValue
+    private(set) var limits = EngineConfiguration.UserLimits.defaultValue
     private let attachments: Attachments
     private var staged: [Int64] = []
     private let resolving = MetaDisposable()
     private let exporting = MetaDisposable()
     private let routing = MetaDisposable()
-    private let facts = MetaDisposable()
+    let facts = MetaDisposable()
     private let limiting = MetaDisposable()
     private let countries = MetaDisposable()
     private let draftWatch = MetaDisposable()
@@ -738,12 +738,12 @@ extension ClientMain: ClientHistoryDelegate {
         }
     }
 
-    func history(_ history: ClientHistory, menu message: Message, asGroup: Bool) {
+    func menu(_ history: ClientHistory, _ message: Message, asGroup: Bool, saved: ClientSavedMedia? = nil) {
         let photos = history.albumPhotos(containing: message.id)
         let forward = history.forwardTargets(message.id, asGroup: asGroup)
-        let facts = messageFacts(message, message.peers[message.id.peerId], groupPhotos: photos.count, canForward: !forward.isEmpty)
+        let facts = messageFacts(message, message.peers[message.id.peerId], groupPhotos: photos.count, canForward: !forward.isEmpty).merging(saved?.facts ?? [:]) { $1 }
         let supported: Set<String> = ["reply", "copyLayout", "copyLink", "edit", "pin", "forward", "delete", "saveFile", "saveImage", "saveAllPhotos", "sendNow", "reschedule", "unvote", "stopPoll"]
-        app.choose(menus.items("chat.message.menu", facts, supported: supported), reactions: offered(message).map { reaction in
+        app.choose(menus.items("chat.message.menu", facts, supported: supported.union(ClientSavedMedia.actions)), reactions: offered(message).map { reaction in
             ["key": .string(ClientReactions.id(reaction)), "emoji": .string(ClientReactions.glyph(reaction)), "alt": "", "stars": false, "selected": .bool(message.effectiveReactions(isTags: message.areReactionsTags(accountPeerId: account.peerId))?.contains { $0.value == reaction && $0.isSelected } == true)]
         }) { [weak self, weak history] in
             guard let self else { return }
@@ -752,6 +752,7 @@ extension ClientMain: ClientHistoryDelegate {
                 return
             }
             let action = ClientMenus.name($0)
+            if let saved, ClientSavedMedia.actions.contains(action) { return self.toggle(saved, in: message) }
             if action == "forward" {
                 guard let history, self.history === history, !forward.isEmpty, history.forwardTargets(message.id, asGroup: asGroup) == forward else { return }
                 let preview = forward.count > 1 ? self.labels.album(photos: photos.count, videos: forward.count - photos.count) : self.labels.preview(message)

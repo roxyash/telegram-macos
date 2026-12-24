@@ -30,6 +30,7 @@ extension ClientSample {
     static func fillInteractive(_ transaction: Transaction, own: Peer, people: [TelegramUser], now: Int32) {
         let group = TelegramGroup(id: trip, title: "Lake Weekend", photo: [], participantCount: 5, role: .member, membership: .Member, flags: [], defaultBannedRights: nil, migrationReference: nil, creationDate: now - 900_000, version: 1)
         transaction.updatePeersInternal([group, guide]) { $1 }
+        keep(transaction, tones: [])
         let members = [people[0], people[1], people[2]].map(\.id) + [own.id, guide.id]
         transaction.updatePeerCachedData(peerIds: [trip]) { _, _ -> CachedPeerData? in
             CachedGroupData().withUpdatedParticipants(CachedGroupParticipants(participants: [.creator(id: people[0].id, rank: nil)] + members.dropFirst().map { .member(id: $0, invitedBy: people[0].id, invitedAt: now, rank: nil) }, version: 1))
@@ -86,6 +87,20 @@ extension ClientSample {
 
     static func close(_ postbox: Postbox, _ id: MessageId) -> Signal<Void, NoError> {
         change(postbox, id) { poll($0.pollId.id, $0.text, $0.options, kind: $0.kind, publicity: $0.publicity, correct: $0.correctAnswers, results: $0.results, closed: true) } |> map { _ in }
+    }
+
+    private static func keep(_ transaction: Transaction, tones: [TelegramMediaFile]) {
+        let key = ValueBoxKey(length: 8)
+        key.setInt64(0, value: 0)
+        guard let entry = CodableEntry(NotificationSoundList(hash: 0, sounds: tones.map(NotificationSoundList.NotificationSound.init(file:)))) else { return }
+        transaction.putItemCacheEntry(id: ItemCacheEntryId(collectionId: Namespaces.CachedItemCollection.notificationSoundList, key: key), entry: entry)
+    }
+
+    static func keep(_ postbox: Postbox, tone: TelegramMediaFile, removing: Bool) -> Signal<Void, NoError> {
+        postbox.transaction { transaction in
+            let others = (_internal_cachedNotificationSoundList(transaction: transaction)?.sounds ?? []).map(\.file).filter { $0.fileId != tone.fileId }
+            keep(transaction, tones: removing ? others : others + [tone])
+        }
     }
 
     static func answer(_ data: MemoryBuffer?) -> Signal<MessageActionCallbackResult, MessageActionCallbackError> {

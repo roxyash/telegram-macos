@@ -41,8 +41,14 @@ enum ClientSample {
     private static let extras: [(id: Int64, file: String)] = [(portrait, "photo.jpg"), (thumbsUp, "thumbsup.tgs"), (emoji, "diamond.tgs"), (emoji + 1, "sticker.tgs"), (emoji + 2, "emoji.webm")]
     private static let tiny = Data(base64Encoded: "ARkozrexmuIy8ezbnHLYp76dPGpZtmB1w2a0NGkRbRgzAfOTz+FWbplaJynIwOcUCuc+YwO5ppVfXNTytkMCoH0FDEzqFCRxbfwzTYFY47Zop7xbFzvRvYGikMu6fqKWkJRo2Yk5yDU0mrQS7g0DYIx1FZFFAF/7TZEcwzf99Cq00waQmIFU7A8moaKAFJJopKKAPw==")
 
+    private static func resource(_ id: Int64) -> TelegramMediaResource {
+        let index = Int(id) - 9000
+        guard attachments.indices.contains(index), ["sticker", "animation.mp4", "voice", "music"].contains(where: attachments[index].file.hasPrefix) else { return LocalFileMediaResource(fileId: id) }
+        return CloudDocumentMediaResource(datacenterId: 2, fileId: id, accessHash: 0, size: nil, fileReference: nil, fileName: nil)
+    }
+
     private static func file(_ id: Int64, _ type: String, space: Int32 = Namespaces.Media.LocalFile, resource: Int64? = nil, preview: TelegramMediaImageRepresentation? = nil, _ attributes: [TelegramMediaFileAttribute]) -> TelegramMediaFile {
-        TelegramMediaFile(fileId: MediaId(namespace: space, id: id), partialReference: nil, resource: LocalFileMediaResource(fileId: resource ?? id), previewRepresentations: preview.map { [$0] } ?? [], videoThumbnails: [], immediateThumbnailData: nil,
+        TelegramMediaFile(fileId: MediaId(namespace: space, id: id), partialReference: nil, resource: Self.resource(resource ?? id), previewRepresentations: preview.map { [$0] } ?? [], videoThumbnails: [], immediateThumbnailData: nil,
                           mimeType: type, size: nil, attributes: attributes, alternativeRepresentations: [])
     }
 
@@ -302,7 +308,7 @@ enum ClientSample {
         }
         files += ClientSampleChannels.files
         for (id, file) in files {
-            if let data = sample(file) { account.postbox.mediaBox.storeResourceData(LocalFileMediaResource(fileId: id).id, data: data, synchronous: true) }
+            if let data = sample(file) { account.postbox.mediaBox.storeResourceData(resource(id).id, data: data, synchronous: true) }
         }
         return session.activeAccounts |> take(1) |> mapToSignal { active in
             let ids = Set(active.accounts.map { $0.1.peerId })
