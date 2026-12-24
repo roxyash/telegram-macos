@@ -40,13 +40,13 @@ package = Package(
     ]
 )
 if buildHelper {
-    package.dependencies += [.package(name: "PlatformIsolation", path: "../PlatformIsolation")]
+    package.dependencies += [.package(name: "PlatformIsolation", path: "../PlatformIsolation"), .package(path: "../HLSPlayback")]
     let process = Target.Dependency.product(name: "IsolatedProcess", package: "PlatformIsolation")
     let platform = Target.Dependency.product(name: "PlatformServices", package: "PlatformServices")
     let services = ["MediaDecodeService", "MediaDecodeStandbyService"]
     package.targets += [
         .target(name: "MediaDecodeSession", linkerSettings: ["avformat", "avcodec", "swresample", "avutil"].map { .linkedLibrary($0) }),
-        .target(name: "MediaDecodeServer", dependencies: ["MediaDecodeSession", "MediaDecodeValidation", "MediaDecodeXPC", .product(name: "BoundedMemory", package: "BoundedInflate"), platform, process],
+        .target(name: "MediaDecodeServer", dependencies: ["MediaDecodeSession", "MediaDecodeValidation", "MediaDecodeXPC", "HLSPlayback", .product(name: "BoundedMemory", package: "BoundedInflate"), platform, process],
                 exclude: ["MediaDecodeImages.swift", "MediaDecodeHelperStream.swift", "MediaDecodeService.swift", "MediaDecodeThumbnail.swift", "MediaDecodeTimingProbe.swift"]),
         .testTarget(name: "MediaDecodeSessionTests", dependencies: ["MediaDecodeSession", "MediaDecodeValidation", "MediaDecodeServer", "MediaDecodeXPC", platform, process] + services.map { .target(name: $0) })
     ]

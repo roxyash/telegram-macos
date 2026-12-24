@@ -46,16 +46,16 @@ public final class PortableMediaDecodeService {
             let item = PortableMediaStream(size: size, kind: .playback(audio: sound), budget: sound ? audio : video)
             active[id] = item
             step = item.open(ignoreEditList: ignoreEditList)
-        case let .session(.firstFrame(stream, size, _, _)), let .probe(stream, size, _):
+        case let .session(.firstFrame(stream, size, _, _)), let .probe(stream, size, _, _):
             id = stream
             guard active[id] == nil else { return .success(.init(.rejected)) }
-            guard previews.reserve() else { return .success(.init(.busy)) }
             let kind: PortableMediaStream.Kind
-            if case let .session(.firstFrame(_, _, width, height)) = command {
-                kind = .picture(Int(width), Int(height))
-            } else {
-                kind = .probe(timing: command.kind == .timing)
+            switch command {
+            case let .session(.firstFrame(_, _, width, height)): kind = .picture(Int(width), Int(height))
+            case let .probe(_, _, timing, fragment): kind = .probe(timing: timing, fragment: fragment)
+            default: return .failure(.malformedInput)
             }
+            guard previews.reserve() else { return .success(.init(.busy)) }
             let item = PortableMediaStream(size: size, kind: kind, budget: video)
             active[id] = item
             step = item.open(ignoreEditList: false)
