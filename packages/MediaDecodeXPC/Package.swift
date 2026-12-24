@@ -10,6 +10,11 @@ let portableOnly = true
 
 let package: Package
 if portableOnly {
+#if os(Linux)
+let buildHelper = ProcessInfo.processInfo.environment["MEDIA_DECODE_FFMPEG"] == "1"
+#else
+let buildHelper = false
+#endif
 #if os(Windows)
 let posixSources = ["MediaDecodeClient.swift", "MediaDecodeFailurePolicy.swift", "MediaDecodeInput.swift"]
 #else
@@ -28,14 +33,13 @@ package = Package(
             "MediaDecodeValidation", .product(name: "ContentDigest", package: "BoundedInflate"), .product(name: "PlatformServices", package: "PlatformServices")
         ], exclude: posixSources),
         .testTarget(name: "MediaCrashJournalTests", dependencies: ["MediaDecodeValidation"]),
-        .testTarget(name: "MediaDecodeXPCTests", dependencies: ["MediaDecodeXPC", "MediaDecodeValidation", .product(name: "PlatformServices", package: "PlatformServices")], exclude: [
+        .testTarget(name: "MediaDecodeXPCTests", dependencies: ["MediaDecodeXPC", "MediaDecodeValidation", .product(name: "PlatformServices", package: "PlatformServices")] + (buildHelper ? ["MediaDecodeServer"] : []), exclude: (buildHelper ? [] : ["MediaDecodeFramePlanTests.swift"]) + [
             "MediaDecodeAdmissionTests.swift", "MediaDecodeAudioTests.swift", "MediaDecodeClientTests.swift", "MediaDecodeHelperTests.swift",
             "MediaDecodePixelTests.swift", "MediaDecodeThumbnailTests.swift", "MediaDecodeValidationTests.swift", "MediaDecodeVideoColorTests.swift", "Support.swift", "PortableMediaTests.swift"
         ])
     ]
 )
-#if os(Linux)
-if ProcessInfo.processInfo.environment["MEDIA_DECODE_FFMPEG"] == "1" {
+if buildHelper {
     package.dependencies += [.package(name: "PlatformIsolation", path: "../PlatformIsolation")]
     let process = Target.Dependency.product(name: "IsolatedProcess", package: "PlatformIsolation")
     let platform = Target.Dependency.product(name: "PlatformServices", package: "PlatformServices")
@@ -43,13 +47,12 @@ if ProcessInfo.processInfo.environment["MEDIA_DECODE_FFMPEG"] == "1" {
     package.targets += [
         .target(name: "MediaDecodeSession", linkerSettings: ["avformat", "avcodec", "swresample", "avutil"].map { .linkedLibrary($0) }),
         .target(name: "MediaDecodeServer", dependencies: ["MediaDecodeSession", "MediaDecodeValidation", "MediaDecodeXPC", .product(name: "BoundedMemory", package: "BoundedInflate"), platform, process],
-                exclude: ["MediaDecodeHelperStream.swift", "MediaDecodeService.swift", "MediaDecodeThumbnail.swift", "MediaDecodeTimingProbe.swift"]),
+                exclude: ["MediaDecodeImages.swift", "MediaDecodeHelperStream.swift", "MediaDecodeService.swift", "MediaDecodeThumbnail.swift", "MediaDecodeTimingProbe.swift"]),
         .testTarget(name: "MediaDecodeSessionTests", dependencies: ["MediaDecodeSession", "MediaDecodeValidation", "MediaDecodeServer", "MediaDecodeXPC", platform, process] + services.map { .target(name: $0) })
     ]
     package.products += services.map { .executable(name: $0, targets: [$0]) }
     package.targets += services.map { .executableTarget(name: $0, dependencies: ["MediaDecodeServer"]) }
 }
-#endif
 } else {
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 let libraries = ["FFmpeg/build/ffmpeg/lib", "libvpx/build/libvpx/lib", "libopus/build/libopus/lib", "dav1d/build/dav1d/lib"]
